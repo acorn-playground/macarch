@@ -56,6 +56,11 @@
     <mediatype>application/x-macarch-state</mediatype>
   </provides>
   <releases>
+    <release version="0.6.0" date="2026-12-07">
+      <description>
+        <p>ArcLibre 0.10.0, whose desktop fills a VGA monitor; earlier ArcLibre releases are kept, so machines made with them carry on working.</p>
+      </description>
+    </release>
     <release version="0.5.4" date="2026-11-02">
       <description>
         <p>My Machines, a gallery of named Archimedes; a check box to leave !System, !Scrap and Library off new hard discs; and debugging from a baseline snapshot.</p>

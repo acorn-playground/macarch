@@ -7,6 +7,12 @@ line of introduction if wanted, then "- " bullets. Inline Markdown is fine.
 The app shows the sections since the version a user last ran.
 -->
 
+## 0.6.0 — 7 December 2026
+
+- **ArcLibre 0.10.0:** the free RISC OS that comes with LinuxArch is now [ArcLibre 0.10.0](https://github.com/acorn-playground/arclibre/releases/tag/v0.10.0). Its desktop's screen mode follows the monitor, as RISC OS 3.11's does, so an A5000 with a VGA monitor gets a full 640 x 480 desktop rather than a squashed band across the middle of the screen.
+- **Earlier ArcLibre releases are kept:** a new ArcLibre no longer replaces the one before it, so machines and saved states made with it carry on working. New machines get the newest release.
+- **Fix:** machines in My Machines whose ArcLibre ROM was removed by an earlier update start again, on the newest ArcLibre of the same size.
+
 ## 0.5.4 — 2 November 2026
 
 - **Debug from a baseline:** the debug adapter (for VS Code and other DAP clients) can start every run from the same machine. A launch configuration's `snapshot` names a state file: the first run saves the machine there, and every run after restores it before loading the program, keeping its breakpoints.

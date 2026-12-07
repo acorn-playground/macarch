@@ -9,6 +9,12 @@ release's section for the GitHub release and Sparkle's update window, and
 won't build a release without one.
 -->
 
+## 0.6.0
+
+- **ArcLibre 0.10.0:** the free RISC OS that comes with MacArch is now [ArcLibre 0.10.0](https://github.com/acorn-playground/arclibre/releases/tag/v0.10.0). Its desktop's screen mode follows the monitor, as RISC OS 3.11's does, so an A5000 with a VGA monitor gets a full 640 x 480 desktop rather than a squashed band across the middle of the screen.
+- **Earlier ArcLibre releases are kept:** a new ArcLibre no longer replaces the one before it, so machines and saved states made with it carry on working. New machines get the newest release, and older ones are hidden from the ROM lists unless you tick **Show older versions of ArcLibre** (in the ROMs window, Settings, Configure Machine, Create Machine, and Machine ▸ ROM). A machine's own ROM always shows.
+- **Fix:** machines in My Machines whose ArcLibre ROM was removed by an earlier update start again, on the newest ArcLibre of the same size.
+
 ## 0.5.4
 
 - **Debug from a baseline:** VS Code's MacArch debugger can start every run from the same machine. A launch configuration's `snapshot` names a state file: the first run saves the machine there as it is, and every run after restores it before loading your program, keeping your breakpoints. Version 0.2.0 of the [VS Code extension](https://marketplace.visualstudio.com/items?itemName=AcornPlayground.macarch-debug) chooses, switches between and retakes baselines from the Command Palette or the status bar.
