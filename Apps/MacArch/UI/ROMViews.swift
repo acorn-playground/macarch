@@ -136,8 +136,13 @@ struct ROMListView: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            ForEach(settings.romLibrary) { entry in
+            ForEach(settings.visibleROMs(keeping: selection)) { entry in
                 card(entry)
+            }
+            if settings.hasOlderArcLibre {
+                Toggle("Show older versions of ArcLibre", isOn: $settings.showOlderArcLibre)
+                    .toggleStyle(.checkbox).font(.callout)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }

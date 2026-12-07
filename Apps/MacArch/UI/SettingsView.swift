@@ -31,7 +31,8 @@ struct MachineSettingsView: View {
     var body: some View {
         Form {
             Section {
-                ForEach(settings.romLibrary) { rom in
+                if settings.hasOlderArcLibre { Toggle("Show older versions of ArcLibre", isOn: $settings.showOlderArcLibre) }
+                ForEach(settings.visibleROMs(keeping: settings.romPath)) { rom in
                     HStack {
                         VStack(alignment: .leading) {
                             Text(settings.label(rom))

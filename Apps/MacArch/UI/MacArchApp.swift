@@ -346,10 +346,14 @@ struct HardwarePickers: View {
         // does nothing), so the picker and Add ROMs… share a submenu.
         Menu("ROM") {
             Picker("ROM", selection: Binding(get: { machine?.romPath ?? "" }, set: { machine?.setHardware(romPath: $0) })) {
-                ForEach(AppSettings.shared.romLibrary) { Text(AppSettings.shared.label($0)).tag($0.path) }
+                ForEach(AppSettings.shared.visibleROMs(keeping: machine?.romPath)) { Text(AppSettings.shared.label($0)).tag($0.path) }
             }
             .pickerStyle(.inline)
             .labelsHidden()
+            if AppSettings.shared.hasOlderArcLibre {
+                Toggle("Show Older Versions of ArcLibre", isOn: Binding(get: { AppSettings.shared.showOlderArcLibre },
+                                                                        set: { AppSettings.shared.showOlderArcLibre = $0 }))
+            }
             Divider()
             Button("Add ROMs…") { openWindow(id: "roms") }
         }

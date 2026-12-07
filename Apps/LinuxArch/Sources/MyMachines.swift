@@ -55,6 +55,9 @@ final class MyMachines {
             guard let data = try? Data(contentsOf: folder.appendingPathComponent("info.json")),
                   let info = try? Self.decoder.decode(Info.self, from: data) else { return nil }
             var e = Entry(info: info, folder: folder)
+            // A machine saved with an ArcLibre the app has since replaced
+            // moves to the new release, rather than failing to start.
+            MachineConfigurationFile.replaceMissingArcLibre(in: e.configurationURL, romDirectory: ROMLibrary.directory)
             e.configuration = (try? Data(contentsOf: e.configurationURL)).flatMap { try? JSONDecoder().decode(MachineConfiguration.self, from: $0) }
             do { _ = try MachineConfigurationFile.load(from: e.configurationURL) } catch { e.problem = branded("\(error)") }
             return e
@@ -282,6 +285,7 @@ final class MyMachines {
     /// A machine running an entry, for a window to show.
     func prepare(_ id: UUID) async throws -> MachineController {
         guard let e = entry(id) else { throw MachineError.badConfiguration("That machine has gone from My Machines") }
+        MachineConfigurationFile.replaceMissingArcLibre(in: e.configurationURL, romDirectory: ROMLibrary.directory)
         let machine = MachineController()
         do {
             try await machine.importConfiguration(from: e.configurationURL, confirmRestart: false, savedMachine: e.id)

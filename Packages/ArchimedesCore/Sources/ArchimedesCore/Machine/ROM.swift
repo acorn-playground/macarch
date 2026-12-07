@@ -89,7 +89,17 @@ public struct ROMImage: Sendable {
 
     static func findVersion(_ d: [UInt8]) -> String {
         // ArcLibre says it's compatible with RISC OS 3.11, so it's told by
-        // its kernel's *Help title ("ArcLibre<tab>0.80 (28 Oct 2026)").
+        // its *FX 0 title, which has the full release number ("ArcLibre
+        // 0.10.0 (7 Dec 2026), compatible with RISC OS 3.11"), or failing
+        // that its kernel's *Help title ("ArcLibre<tab>0.80 (28 Oct 2026)"),
+        // whose two decimals can't tell 0.10 from 0.1. The *FX 0 title is
+        // further into the kernel than the *Help one (about 128 KB in).
+        let title = Array("ArcLibre ".utf8)
+        for i in 0..<max(0, min(d.count, 0x40000) - 64) where d[i] == title[0] && Array(d[i..<(i + title.count)]) == title {
+            var j = i + title.count, s = "ArcLibre "
+            while j < i + 64 && d[j] >= 0x20 && d[j] < 0x7F && d[j] != UInt8(ascii: ",") { s.append(Character(UnicodeScalar(d[j]))); j += 1 }
+            if s.dropFirst(9).first?.isNumber == true, s.hasSuffix(")") { return s }
+        }
         let arcLibre = Array("ArcLibre\t".utf8)
         for i in 0..<max(0, min(d.count, 0x10000) - 48) where d[i] == arcLibre[0] && Array(d[i..<(i + arcLibre.count)]) == arcLibre {
             var j = i + arcLibre.count, s = "ArcLibre "

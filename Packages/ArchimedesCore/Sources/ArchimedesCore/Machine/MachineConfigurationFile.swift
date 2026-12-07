@@ -25,6 +25,27 @@ public enum MachineConfigurationFile {
         return c
     }
 
+    /// Points a configuration file's missing ArcLibre ROMs at the releases
+    /// that replaced them in `romDirectory` (`ROMImporter.arcLibreReplacement`),
+    /// rewriting the file. Returns whether it changed it.
+    @discardableResult
+    public static func replaceMissingArcLibre(in url: URL, romDirectory: String) -> Bool {
+        guard let data = try? Data(contentsOf: url), var c = try? JSONDecoder().decode(MachineConfiguration.self, from: data) else { return false }
+        let directory = url.deletingLastPathComponent()
+        var changed = false
+        c.romPaths = c.romPaths.map { path in
+            let expanded = (path as NSString).expandingTildeInPath
+            let full = (expanded as NSString).isAbsolutePath ? expanded : directory.appendingPathComponent(expanded).path
+            guard let replacement = ROMImporter.arcLibreReplacement(forMissing: full, in: romDirectory) else { return path }
+            changed = true
+            return replacement
+        }
+        guard changed else { return false }
+        let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        guard let out = try? encoder.encode(c), (try? out.write(to: url, options: .atomic)) != nil else { return false }
+        return true
+    }
+
     public static func validate(_ c: MachineConfiguration) throws {
         func require(_ condition: Bool, _ message: String) throws {
             if !condition { throw MachineError.badConfiguration(message) }

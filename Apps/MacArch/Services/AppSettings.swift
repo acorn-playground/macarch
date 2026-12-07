@@ -44,6 +44,22 @@ final class AppSettings {
         return "\(e.version) · \(Self.ramLabel(e.size / 1024))"
     }
 
+    /// An ArcLibre that a later ArcLibre of the same size (2 MB or 4 MB) on
+    /// the list supersedes. It stays on the list and on disc, so machines
+    /// and saved states made with it still start, but pickers leave it out
+    /// unless `showOlderArcLibre` is on.
+    func isOlderArcLibre(_ e: ROMEntry) -> Bool {
+        ROMImporter.isSupersededArcLibre(version: e.version, size: e.size, among: romLibrary.map { ($0.version, $0.size) })
+    }
+
+    var hasOlderArcLibre: Bool { romLibrary.contains(where: isOlderArcLibre) }
+
+    /// The ROMs a picker lists: all of them, or without earlier ArcLibre
+    /// releases, though always with `keeping` (the ROM a machine uses).
+    func visibleROMs(keeping: String? = nil) -> [ROMEntry] {
+        showOlderArcLibre ? romLibrary : romLibrary.filter { $0.path == keeping || !isOlderArcLibre($0) }
+    }
+
     /// The ROM to use for a model: the newest that suits it, from the same
     /// family as `like` if one does (ArcLibre stays ArcLibre), the bigger
     /// of two the same version; nil if none suits.
@@ -121,6 +137,8 @@ final class AppSettings {
     var debugAdapterEnabled: Bool { didSet { d.set(debugAdapterEnabled, forKey: "debugAdapterEnabled") } }
     /// The floppy drives' motor and head noises.
     var discDriveSounds: Bool { didSet { d.set(discDriveSounds, forKey: "discDriveSounds") } }
+    /// ROM pickers list earlier ArcLibre releases too (`isOlderArcLibre`).
+    var showOlderArcLibre: Bool { didSet { d.set(showOlderArcLibre, forKey: "showOlderArcLibre") } }
     var debugAdapterPort: Int { didSet { d.set(debugAdapterPort, forKey: "debugAdapterPort") } }
 
     private init() {
@@ -133,6 +151,7 @@ final class AppSettings {
         }
         debugAdapterEnabled = d.object(forKey: "debugAdapterEnabled") as? Bool ?? true
         discDriveSounds = d.object(forKey: "discDriveSounds") as? Bool ?? true
+        showOlderArcLibre = d.bool(forKey: "showOlderArcLibre")
         debugAdapterPort = d.integer(forKey: "debugAdapterPort") == 0 ? Int(DAPServer.defaultPort) : d.integer(forKey: "debugAdapterPort")
         romPath = d.string(forKey: "romPath")
         model = d.string(forKey: "model").flatMap(MachineModel.init(rawValue:)) ?? .a3000
@@ -160,8 +179,10 @@ final class AppSettings {
     /// ArcLibre, the free ROM rebuilt from RISC OS's public sources, comes
     /// with MacArch (2 MB for any model, 4 MB for the A5000 family) so that
     /// it works without one of Acorn's. Each joins the ROM list unless it
-    /// was taken off, replacing an earlier release MacArch put there; Acorn's
-    /// ROMs stay the default when there are any.
+    /// was taken off; Acorn's ROMs stay the default when there are any.
+    /// Earlier releases MacArch put there stay, on the list and on disc, so
+    /// machines and saved states made with them still start; pickers hide
+    /// them (`isOlderArcLibre`), and the default moves to the new release.
     private func addBundledArcLibre() {
         let bundled = (Bundle.main.urls(forResourcesWithExtension: "rom", subdirectory: "ArcLibre") ?? [])
             .compactMap { try? ROMImage.load(paths: [$0.path]) }
@@ -172,15 +193,23 @@ final class AppSettings {
         for rom in bundled where !declined.contains(rom.sha256) && !installed.contains(where: { $0.1 == rom.sha256 }) {
             if let path = try? ROMImporter.install(rom, into: directory) { addROM(path) }
         }
-        let current = Set(bundled.map(\.sha256))
-        // Earlier bundled releases go; an ArcLibre added by hand (a build of
-        // your own, say) stays.
+        // Earlier releases' copies MacArch kept (an update before this one
+        // took them off the list) go back on it, hidden as older.
         let shipped = Set(ROMImporter.known.filter { $0.value.title.hasPrefix("ArcLibre") }.keys)
-        for (e, sha) in installed where shipped.contains(sha) && e.path.hasPrefix(directory) && !current.contains(sha) {
-            let replacement = preferredROM(for: model, like: e.path)
-            removeROM(e.path)
-            try? FileManager.default.removeItem(atPath: e.path)
-            if romPath == e.path { romPath = replacement; d.set(romPath, forKey: "romPath") }
+        let listed = Set(installed.map(\.1))
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: directory)) ?? [] where name.hasPrefix("ArcLibre ") && name.hasSuffix(".rom") {
+            let path = (directory as NSString).appendingPathComponent(name)
+            guard let rom = try? ROMImage.load(paths: [path]), shipped.contains(rom.sha256),
+                  !listed.contains(rom.sha256), !declined.contains(rom.sha256) else { continue }
+            addROM(path)
+        }
+        // The default moves from an earlier release to the new one.
+        let current = Set(bundled.map(\.sha256))
+        if let path = romPath, let e = romLibrary.first(where: { $0.path == path }), isOlderArcLibre(e),
+           let sha = installed.first(where: { $0.0.path == path })?.1, shipped.contains(sha), !current.contains(sha),
+           let replacement = preferredROM(for: model, like: path), replacement != path {
+            romPath = replacement
+            d.set(romPath, forKey: "romPath")
         }
     }
 

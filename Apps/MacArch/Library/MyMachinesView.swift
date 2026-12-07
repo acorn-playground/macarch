@@ -224,6 +224,7 @@ private struct CreateMachineSheet: View {
                     if roms.isEmpty { Text("No ROM suits the \(model.rawValue)").tag("") }
                     ForEach(roms) { Text(settings.label($0)).tag($0.path) }
                 }
+                if settings.hasOlderArcLibre { Toggle("Show older versions of ArcLibre", isOn: $settings.showOlderArcLibre) }
                 ForEach(0..<model.hardDiscSlots, id: \.self) { drive in
                     LabeledContent("Hard disc \(drive + 4)") {
                         HStack {
@@ -266,7 +267,7 @@ private struct CreateMachineSheet: View {
         .onChange(of: romPath) { suggestName() }
     }
 
-    private var roms: [AppSettings.ROMEntry] { settings.romLibrary.filter { $0.suits(model) } }
+    private var roms: [AppSettings.ROMEntry] { settings.visibleROMs(keeping: romPath).filter { $0.suits(model) } }
 
     /// A model brings its usual processor, memory and monitor, a ROM that
     /// suits it, and no hard discs (their sector sizes differ).

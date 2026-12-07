@@ -147,8 +147,10 @@ final class AppSettings {
     /// ArcLibre, the free ROM rebuilt from RISC OS's public sources, comes
     /// with LinuxArch when the build has it (2 MB for any model, 4 MB for the
     /// A5000 family) so that it works without one of Acorn's. Each joins the
-    /// ROM list unless it was taken off, replacing an older ArcLibre put
-    /// there; Acorn's ROMs stay the default when there are any.
+    /// ROM list unless it was taken off; Acorn's ROMs stay the default when
+    /// there are any. Earlier releases LinuxArch put there stay, on the list
+    /// and on disc, so machines and saved states made with them still start;
+    /// the default moves from one to the new release.
     private func addBundledArcLibre() {
         let bundled = Self.bundledArcLibre(withExtension: "rom").compactMap { try? ROMImage.load(paths: [$0.path]) }
         guard !bundled.isEmpty else { return }
@@ -159,14 +161,12 @@ final class AppSettings {
             if let path = try? ROMImporter.install(rom, into: directory) { addROM(path) }
         }
         let current = Set(bundled.map(\.sha256))
-        // Earlier bundled releases go; an ArcLibre added by hand (a build of
-        // your own, say) stays.
         let shipped = Set(ROMImporter.known.filter { $0.value.title.hasPrefix("ArcLibre") }.keys)
-        for (e, sha) in installed where shipped.contains(sha) && e.path.hasPrefix(directory) && !current.contains(sha) {
-            let replacement = preferredROM(for: model, like: e.path)
-            removeROM(e.path)
-            try? FileManager.default.removeItem(atPath: e.path)
-            if romPath == e.path { romPath = replacement; d.set(romPath, forKey: "romPath") }
+        if let path = romPath, let sha = installed.first(where: { $0.0.path == path })?.1,
+           shipped.contains(sha), !current.contains(sha),
+           let replacement = preferredROM(for: model, like: path), replacement != path {
+            romPath = replacement
+            d.set(romPath, forKey: "romPath")
         }
     }
 

@@ -64,6 +64,10 @@ public enum ROMImporter {
             Known(title: "ArcLibre 0.9.1", note: "Free ROM from RISC OS's public sources, 30 Oct 2026 (2 MB)"),
         "2ae82b6d9342f20f4c400a97b5615332fb2d449ead9571566376c33169f016d6":
             Known(title: "ArcLibre 0.9.1", note: "Free ROM from RISC OS's public sources, with DOSFS, Alarm and printing, 30 Oct 2026 (4 MB)"),
+        "2f1919688bb80a738745e6fd0c8d10ece6f91948502810c73b4cc40c8d12a711":
+            Known(title: "ArcLibre 0.10.0", note: "Free ROM from RISC OS's public sources, 7 Dec 2026 (2 MB)"),
+        "c359020f9218f4955935e3a2c3572e7aea1085e78dbb0c1b0c812f7d1caa7b2a":
+            Known(title: "ArcLibre 0.10.0", note: "Free ROM from RISC OS's public sources, with DOSFS, Alarm and printing, 7 Dec 2026 (4 MB)"),
     ]
 
     /// Sizes a whole OS ROM comes in: Arthur and RISC OS 2 512 KB, RISC OS 3
@@ -300,12 +304,37 @@ public enum ROMImporter {
         MachineModel.allCases.filter { whyNot(version: version, size: size, on: $0) == nil }
     }
 
+    /// An ArcLibre version string's release number as components: "ArcLibre
+    /// 0.10.0 (7 Dec 2026)" is [0, 10, 0]. A *Help-style two-decimal number,
+    /// as ROMs before 0.10 were named by, is major.minor-digit.patch-digit:
+    /// "ArcLibre 0.91 (30 Oct 2026)" is [0, 9, 1].
+    public static func arcLibreRelease(_ version: String) -> [Int] {
+        let number = version.dropFirst("ArcLibre ".count).prefix { $0.isNumber || $0 == "." }
+        let parts = number.split(separator: ".").map(String.init)
+        if parts.count == 2, parts[1].count == 2, let major = Int(parts[0]) {
+            return [major] + parts[1].compactMap { $0.wholeNumberValue }
+        }
+        return parts.compactMap { Int($0) }
+    }
+
+    /// Whether an ArcLibre ROM is an earlier release than another ArcLibre
+    /// of the same size (2 MB or 4 MB) in `others` (each a version string and
+    /// size). Apps keep such ROMs, so what was made with them still starts,
+    /// but leave them out of pickers unless asked.
+    public static func isSupersededArcLibre(version: String, size: Int, among others: [(version: String, size: Int)]) -> Bool {
+        guard version.hasPrefix("ArcLibre") else { return false }
+        let release = arcLibreRelease(version)
+        return others.contains { o in
+            o.version.hasPrefix("ArcLibre") && (o.size > 2 << 20) == (size > 2 << 20)
+                && release.lexicographicallyPrecedes(arcLibreRelease(o.version))
+        }
+    }
+
     /// Why a ROM can't drive a model ("Not for the A3000: …"), or nil if it can.
     public static func whyNot(version: String, size: Int, on model: MachineModel) -> String? {
         if version.hasPrefix("ArcLibre") {
-            let number = version.dropFirst("ArcLibre ".count).prefix { $0.isNumber || $0 == "." }
             if size > 2 << 20 && !model.hasNewIO { return "its ROM sockets take at most 2 MB; ArcLibre's 4 MB ROM is for the A5000 family" }
-            if model.hasNewIO && (Double(number) ?? 0) < 0.9 { return "it needs RISC OS 3, or ArcLibre 0.9 or later" }
+            if model.hasNewIO && arcLibreRelease(version).lexicographicallyPrecedes([0, 9]) { return "it needs RISC OS 3, or ArcLibre 0.9 or later" }
             return nil
         }
         if model.hasNewIO && !version.hasPrefix("RISC OS 3") { return "it needs RISC OS 3" }
@@ -338,5 +367,30 @@ public enum ROMImporter {
             if let d = FileManager.default.contents(atPath: p), SHA256.hex([UInt8](d)) == sha256 { return p }
         }
         return nil
+    }
+
+    /// The ArcLibre ROM that replaced `path`, if `path` named a copy of a
+    /// shipped ArcLibre that the app kept in `directory` (as `install` names
+    /// them: "ArcLibre 0.91 (30 Oct 2026).rom", with " 4 MB" for the 4 MB
+    /// ROM) and that copy has gone, as an earlier release does when the app
+    /// brings a new one: the latest shipped ArcLibre of the same size there.
+    /// Machines saved with the earlier release then start with the new one
+    /// instead of failing for a missing file.
+    public static func arcLibreReplacement(forMissing path: String, in directory: String) -> String? {
+        let fm = FileManager.default
+        let missing = URL(fileURLWithPath: path).standardizedFileURL
+        let folder = URL(fileURLWithPath: directory).standardizedFileURL
+        guard !fm.fileExists(atPath: missing.path), missing.deletingLastPathComponent().path == folder.path,
+              missing.lastPathComponent.hasPrefix("ArcLibre "), missing.pathExtension.lowercased() == "rom" else { return nil }
+        let fourMB = missing.deletingPathExtension().lastPathComponent.contains(" 4 MB")
+        var best: (path: String, release: [Int])?
+        for name in (try? fm.contentsOfDirectory(atPath: folder.path)) ?? [] where name.hasPrefix("ArcLibre ") && name.lowercased().hasSuffix(".rom") {
+            let candidate = folder.appendingPathComponent(name).path
+            guard let rom = try? ROMImage.load(paths: [candidate]), known[rom.sha256]?.title.hasPrefix("ArcLibre") == true,
+                  (rom.data.count > 2 << 20) == fourMB else { continue }
+            let release = arcLibreRelease(rom.versionString)
+            if best.map({ $0.release.lexicographicallyPrecedes(release) }) ?? true { best = (candidate, release) }
+        }
+        return best?.path
     }
 }

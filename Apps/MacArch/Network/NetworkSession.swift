@@ -340,6 +340,11 @@ final class NetworkSession: StationOwner {
         let library = AppSettings.shared.romLibrary
         let usable = library.filter { $0.suits(setup.model) }
         if let wanted = setup.rom, let entry = usable.first(where: { $0.version.hasPrefix(wanted) }) { return entry.path }
+        // A station set up with an ArcLibre the app has since replaced takes
+        // the latest ArcLibre that suits it.
+        if let wanted = setup.rom, wanted.hasPrefix("ArcLibre"),
+           let entry = usable.filter({ $0.version.hasPrefix("ArcLibre") }).max(by: {
+               ROMImporter.arcLibreRelease($0.version).lexicographicallyPrecedes(ROMImporter.arcLibreRelease($1.version)) }) { return entry.path }
         if let path = AppSettings.shared.romPath, usable.contains(where: { $0.path == path }) || library.isEmpty { return path }
         return usable.first?.path ?? AppSettings.shared.romPath
     }

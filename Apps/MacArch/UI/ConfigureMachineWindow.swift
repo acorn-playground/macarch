@@ -215,7 +215,7 @@ struct ConfigureMachineWindow: View {
                     .buttonStyle(.link)
             }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 12)], spacing: 12) {
-                ForEach(AppSettings.shared.romLibrary) { entry in
+                ForEach(AppSettings.shared.visibleROMs(keeping: current.romPath)) { entry in
                     let detail = ROMLibrary.shared.detail(for: entry.path)
                     let suits = romSuits(entry.path, draft.model)
                     ChoiceCard(symbol: "square.stack.3d.up", title: entry.version, subtitle: nil,
@@ -226,6 +226,11 @@ struct ConfigureMachineWindow: View {
                         .disabled(!suits)
                         .opacity(suits ? 1 : 0.5)
                 }
+            }
+            if AppSettings.shared.hasOlderArcLibre {
+                Toggle("Show older versions of ArcLibre", isOn: Binding(get: { AppSettings.shared.showOlderArcLibre },
+                                                                        set: { AppSettings.shared.showOlderArcLibre = $0 }))
+                    .toggleStyle(.checkbox).font(.callout)
             }
         }
     }
