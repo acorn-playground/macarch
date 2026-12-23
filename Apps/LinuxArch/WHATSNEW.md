@@ -7,6 +7,10 @@ line of introduction if wanted, then "- " bullets. Inline Markdown is fine.
 The app shows the sections since the version a user last ran.
 -->
 
+## 0.6.1 — 23 December 2026
+
+- No changes to LinuxArch: this release keeps its version in step with MacArch's, which fixes opening files from the Mac's Finder.
+
 ## 0.6.0 — 7 December 2026
 
 - **ArcLibre 0.10.0:** the free RISC OS that comes with LinuxArch is now [ArcLibre 0.10.0](https://github.com/acorn-playground/arclibre/releases/tag/v0.10.0). Its desktop's screen mode follows the monitor, as RISC OS 3.11's does, so an A5000 with a VGA monitor gets a full 640 x 480 desktop rather than a squashed band across the middle of the screen.

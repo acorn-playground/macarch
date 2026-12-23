@@ -9,6 +9,10 @@ release's section for the GitHub release and Sparkle's update window, and
 won't build a release without one.
 -->
 
+## 0.6.1
+
+- **Opening files from Finder:** with MacBeeb or MacElk installed too, ADFS disc images and BASIC programs now offer every app that can open them in Finder's Open With, whichever you installed last. MacArch opens ADFS discs (`.adf`, `.adl`, `.adm` and `.ads`) unless you choose otherwise, or another kind of app, such as an Amiga emulator, has claimed them. To change which, select a file in Finder, choose File ▸ Get Info, pick an app under Open With and click Change All…. Update all the apps you have for this to work fully.
+
 ## 0.6.0
 
 - **ArcLibre 0.10.0:** the free RISC OS that comes with MacArch is now [ArcLibre 0.10.0](https://github.com/acorn-playground/arclibre/releases/tag/v0.10.0). Its desktop's screen mode follows the monitor, as RISC OS 3.11's does, so an A5000 with a VGA monitor gets a full 640 x 480 desktop rather than a squashed band across the middle of the screen.
