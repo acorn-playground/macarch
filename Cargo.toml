@@ -1,0 +1,26 @@
+[workspace]
+resolver = "2"
+members = ["media", "core", "ffi", "wasm"]
+
+[workspace.package]
+version = "0.6.1"
+edition = "2024"
+license = "GPL-3.0-or-later"
+
+[profile.release]
+opt-level = 3
+debug = 1
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+
+# Tests boot RISC OS: billions of cycles.
+[profile.dev]
+opt-level = 2
+
+# For working on the core: nearly as fast to run, much faster to build.
+[profile.quick]
+inherits = "release"
+lto = "off"
+codegen-units = 16
+incremental = true
