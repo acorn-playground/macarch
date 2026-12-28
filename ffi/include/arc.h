@@ -162,6 +162,10 @@ typedef struct ArcFrame {
 } ArcFrame;
 
 ArcFrame arc_machine_frame(const ArcMachine *m);
+// The latest complete frame's checksum, without copying it.
+uint64_t arc_machine_frame_checksum(const ArcMachine *m);
+// The checksum of a frame of these pixels.
+uint64_t arc_frame_checksum(const uint32_t *pixels, size_t count, size_t width, size_t height);
 
 // Keeps what VIDC plays for `arc_machine_sound` (or stops keeping it).
 void arc_machine_listen(ArcMachine *m, bool on);

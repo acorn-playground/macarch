@@ -65,9 +65,14 @@ impl VideoFrame {
 
     /// FNV-1a hash of the pixel data, stable across runs.
     pub fn checksum(&self) -> u64 {
-        let h = fnv(fnv(FNV_OFFSET, self.width as u64), self.height as u64);
-        self.pixels.iter().fold(h, |h, p| fnv(h, *p as u64))
+        picture_checksum(self.width, self.height, &self.pixels)
     }
+}
+
+/// A frame's checksum, from its size and pixels.
+pub fn picture_checksum(width: usize, height: usize, pixels: &[u32]) -> u64 {
+    let h = fnv(fnv(FNV_OFFSET, width as u64), height as u64);
+    pixels.iter().fold(h, |h, p| fnv(h, *p as u64))
 }
 
 /// VIDC's registers for one direction of the raster (raw, as written).

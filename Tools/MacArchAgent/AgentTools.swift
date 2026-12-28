@@ -237,7 +237,7 @@ func runUntilIdle(_ s: AgentSession, maxSeconds: Double) -> Bool {
     return s.advance(until: {
         if let i = m.insideBlockingRead() { inside = i ? inside + 1 : 0 }
         polls.append(m.keyboardPolls); if polls.count > 500 { polls.removeFirst() }
-        frames.append(m.currentFrame.checksum); if frames.count > 500 { frames.removeFirst() }
+        frames.append(m.vidc.lastFrameChecksum); if frames.count > 500 { frames.removeFirst() }
         guard m.pendingInputEvents == 0, !m.discsBusy else { return false }
         if inside >= (m.blockingReadIsWimp ? 1000 : 300) { return true }
         return polls.count == 500 && polls.last! - polls.first! >= 10 && Set(frames).count == 1

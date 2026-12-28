@@ -274,6 +274,19 @@ pub unsafe extern "C" fn arc_machine_frame(m: *const Machine) -> ArcFrame {
     }
 }
 
+/// The latest complete frame's checksum, without copying it.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arc_machine_frame_checksum(m: *const Machine) -> u64 {
+    unsafe { &*m }.current_frame().checksum()
+}
+
+/// The checksum of a frame of these pixels.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arc_frame_checksum(pixels: *const u32, count: usize, width: usize, height: usize) -> u64 {
+    let pixels = if count == 0 { &[] } else { unsafe { std::slice::from_raw_parts(pixels, count) } };
+    arc_core::vidc::picture_checksum(width, height, pixels)
+}
+
 /// Keeps what VIDC plays for `arc_machine_sound` (or stops keeping it).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn arc_machine_listen(m: *mut Machine, on: bool) {

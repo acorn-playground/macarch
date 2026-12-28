@@ -29,11 +29,7 @@ public struct VideoFrame: Sendable {
 
     /// FNV-1a hash of the pixel data, stable across runs.
     public var checksum: UInt64 {
-        var h: UInt64 = 0xCBF2_9CE4_8422_2325
-        h = (h ^ UInt64(width)) &* 0x100_0000_01B3
-        h = (h ^ UInt64(height)) &* 0x100_0000_01B3
-        for p in pixels { h = (h ^ UInt64(p)) &* 0x100_0000_01B3 }
-        return h
+        pixels.withUnsafeBufferPointer { arc_frame_checksum($0.baseAddress, $0.count, width, height) }
     }
 }
 
@@ -83,6 +79,8 @@ public final class VIDC {
     }
 
     public var lastFrame: VideoFrame { VideoFrame(arc_machine_frame(core.handle)) }
+    /// `lastFrame.checksum`, without copying the frame: for polling.
+    public var lastFrameChecksum: UInt64 { arc_machine_frame_checksum(core.handle) }
     public var frameCount: UInt64 { core.status.frame_count }
     /// The raster line being drawn.
     public var raster: Int { Int(core.status.raster) }
