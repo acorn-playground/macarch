@@ -42,20 +42,28 @@ fn all() -> impl Iterator<Item = (&'static str, &'static str, u32)> {
     os.chain(wimp).chain([("OS_", "WriteI", WRITE_I)])
 }
 
+fn find(name: &str, same: fn(&str, &str) -> bool) -> Option<u32> {
+    let is = |name: &str, prefix: &str, n: &str| {
+        name.split_at_checked(prefix.len()).is_some_and(|(p, rest)| same(p, prefix) && same(rest, n))
+    };
+    let plain = name.get(1..).filter(|_| same(&name[..1], "X"));
+    all().find_map(|(prefix, n, number)| {
+        if is(name, prefix, n) {
+            Some(number)
+        } else {
+            plain.filter(|p| is(p, prefix, n)).map(|_| number | X)
+        }
+    })
+}
+
 /// A SWI's number from its name (in any case).
 pub fn number(name: &str) -> Option<u32> {
-    let (x, plain) = match name.as_bytes().first()? {
-        b'X' | b'x' => (X, &name[1..]),
-        _ => (0, name),
-    };
-    all()
-        .find(|(prefix, n, _)| {
-            plain.len() == prefix.len() + n.len()
-                && plain.is_char_boundary(prefix.len())
-                && plain[..prefix.len()].eq_ignore_ascii_case(prefix)
-                && plain[prefix.len()..].eq_ignore_ascii_case(n)
-        })
-        .map(|(_, _, number)| number | x)
+    find(name, str::eq_ignore_ascii_case)
+}
+
+/// A SWI's number from its name, just as it's spelt.
+pub fn number_of_exact(name: &str) -> Option<u32> {
+    find(name, |a, b| a == b)
 }
 
 /// "OS_WriteC", "XWimp_Poll", "OS_WriteI+'A'", or None when unknown.

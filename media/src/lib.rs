@@ -19,9 +19,10 @@
 //!   methods take `&self`, so an `Arc` shares it.
 //! - A filing system is read and changed through an [`adfs::Store`]: bytes
 //!   by disc address. A [`adfs::Volume`] owns its store. What it owns may
-//!   itself be shared or borrowed (`&mut S`, `Box<dyn Store>` and
-//!   `Arc<Mutex<S>>` are stores), so an editor can hold a volume open on a
-//!   disc that's in a drive. An open volume remembers the map and the
+//!   itself be borrowed or shared (`&mut S` and `Box<dyn Store>` are stores,
+//!   and a [`adfs::FloppyStore`] is made from a floppy, a `&mut` to one or a
+//!   `SharedFloppy`), so an editor can hold a volume open on a disc that's
+//!   in a drive. An open volume remembers the map and the
 //!   directories it has read: it's to be opened again once something else
 //!   has written to the disc.
 //! - A change is all or nothing: [`adfs::Edit`] holds its writes in an
@@ -33,9 +34,12 @@
 //! bytes out. Nothing here panics on a bad file: errors are [`Error`]s.
 
 pub mod adfs;
+pub mod asm;
 pub mod basic;
+pub mod classics;
 pub mod crc16;
 pub mod date;
+pub mod disasm;
 pub mod econet_frame;
 pub mod error;
 pub mod expr;
@@ -45,9 +49,12 @@ pub mod hard_disc;
 pub mod hfe;
 pub mod host;
 pub mod jfd;
+pub mod level4;
+pub mod mandelbrot;
 pub mod model;
 pub mod png;
 pub mod rom;
+pub mod rom_importer;
 pub mod sha256;
 pub mod state;
 pub mod swi;
