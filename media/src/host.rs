@@ -74,11 +74,12 @@ pub fn info(path: &str) -> io::Result<Info> {
 
 /// Sets a file or directory's modification time, if it can be.
 pub fn set_modified(path: &str, date: Timestamp) {
+    // To the microsecond: a `Timestamp` holds no finer.
     let seconds = date.floor();
-    let nanoseconds = (((date - seconds) * 1e9) as u32).min(999_999_999);
+    let microseconds = (((date - seconds) * 1e6).round() as u64).min(999_999);
     let whole = Duration::from_secs(seconds.abs() as u64);
     let whole = if seconds < 0.0 { UNIX_EPOCH.checked_sub(whole) } else { UNIX_EPOCH.checked_add(whole) };
-    let Some(t) = whole.and_then(|t| t.checked_add(Duration::from_nanos(nanoseconds as u64))) else { return };
+    let Some(t) = whole.and_then(|t| t.checked_add(Duration::from_micros(microseconds))) else { return };
     if let Ok(f) = File::open(path) {
         let _ = f.set_modified(t);
     }

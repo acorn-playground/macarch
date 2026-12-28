@@ -142,6 +142,8 @@ fn errors_have_lines() {
     assert!(e.contains("source.s:2: offset out of range"), "{e}");
     assert!(failure(" SWI \"OS_Nonsense\"").contains("unknown SWI"));
     assert!(failure("x EQU 1\nx EQU 2").contains("defined twice"));
+    // (The Swift stopped the program here.)
+    assert!(failure(" EQU 1").contains("EQU needs a name before it"));
 }
 
 #[test]

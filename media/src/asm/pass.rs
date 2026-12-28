@@ -283,6 +283,7 @@ impl Pass {
         let operands = split(&s.operands);
         match op {
             "" => {}
+            "EQU" | "RN" if label.is_empty() => return error(format!("{op} needs a name before it")),
             "EQU" => {
                 let v = self.value(&s.operands)?;
                 self.define(label, v)?;
