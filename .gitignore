@@ -28,3 +28,5 @@ coverart/
 # Web build output: the WASM module and any locally bundled ROMs/discs
 web/public/
 web/tests/out/
+# Rust build output
+target/

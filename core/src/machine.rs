@@ -15,7 +15,6 @@ use crate::hd63463::Hd63463;
 use crate::ide::Ide;
 use crate::keyboard::{self, Keyboard};
 use crate::memc::Memc;
-use crate::pointer_follower::PointerFollower;
 use crate::rtc::Pcf8583;
 use crate::scheduler::Slot;
 use crate::state::{Reader, StateResult, Writer, corrupt};
@@ -121,8 +120,6 @@ pub struct Machine {
     cpu_held_until: u64,
     /// The debugger, once anything has used it.
     debugger: Option<Box<Debugger>>,
-    /// Steers RISC OS's pointer to the host's, when the host uses it.
-    pub follower: Option<PointerFollower>,
 
     /// Watch writes to the physical RAM behind this logical range (its
     /// address and length), resolved whenever runs start (so the watch
@@ -244,7 +241,6 @@ impl Machine {
             run_target: 0,
             cpu_held_until: 0,
             debugger: None,
-            follower: None,
             watch_logical: None,
             system_font: None,
             rom,
@@ -420,10 +416,6 @@ impl Machine {
                 _ => {}
             }
             if self.bus.event(slot) {
-                if let Some(mut follower) = self.follower.take() {
-                    follower.frame(self);
-                    self.follower = Some(follower);
-                }
                 return true;
             }
         }

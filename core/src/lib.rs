@@ -20,6 +20,7 @@ pub mod cmos;
 pub mod configuration;
 pub mod debug;
 pub mod econet;
+pub mod embedding;
 pub mod fdc765;
 pub mod floppy_drive;
 pub mod hd63463;
