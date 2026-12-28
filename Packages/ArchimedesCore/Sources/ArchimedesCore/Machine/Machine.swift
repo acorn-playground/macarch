@@ -345,13 +345,13 @@ public final class Machine {
 
     public var pendingInputEvents: Int { core.status.pending_input }
     /// Whether that read is the Wimp's (Wimp_Poll) rather than a prompt's.
-    public var blockingReadIsWimp: Bool { core.ask("blockingRead").optional?[1].bool ?? false }
+    public var blockingReadIsWimp: Bool { core.ask("blockingReadIsWimp").value.bool }
     /// OS_Byte 129 (INKEY) calls: programs polling the keyboard.
     public var keyboardPolls: UInt64 { core.status.keyboard_polls }
 
     /// Whether the CPU is inside a blocking read now: in the SWI (not back in
     /// the caller's mode). Interrupt handlers don't count either way (nil).
-    public func insideBlockingRead() -> Bool? { core.ask("blockingRead").optional?[0].bool }
+    public func insideBlockingRead() -> Bool? { core.ask("insideBlockingRead").optional?.bool }
 
     /// A floppy motor running or a hard disc command in progress.
     public var discsBusy: Bool { core.status.discs_busy }

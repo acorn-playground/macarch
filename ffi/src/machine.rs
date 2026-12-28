@@ -465,10 +465,8 @@ fn machine_call(m: &mut Machine, name: &str, args: Args) -> Answer {
             m.schedule_typing(&text, at.0, interval);
             done()
         }
-        "blockingRead" => {
-            let wimp = m.bus.swis.blocking_read_is_wimp();
-            maybe(m.inside_blocking_read().map(|inside| (inside, wimp)))
-        }
+        "insideBlockingRead" => maybe(m.inside_blocking_read()),
+        "blockingReadIsWimp" => answer(m.bus.swis.blocking_read_is_wimp()),
         "floppyIsIdle" => {
             let (seconds,): (f64,) = args.get()?;
             answer(m.floppy_is_idle(seconds))

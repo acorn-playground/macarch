@@ -258,6 +258,30 @@ final class FacadeTests: XCTestCase {
         XCTAssertEqual(m.pendingInputEvents, 0)
     }
 
+    /// Which read it is stays known while an interrupt hides whether the
+    /// machine is inside it.
+    func testBlockingReadsDuringInterrupts() throws {
+        let m = try syntheticMachine()
+        m.write(program: [0xE581_0000, 0xEF04_00C7], at: 0x0200_0000) // STR R0, [R1]; SWI Wimp_Poll
+        m.cpu.psr = 0x0C00_0003
+        m.cpu.pc = 0x0200_0000
+        m.cpu.r[1] = 0x0380_0000 // MEMC: physical page 0 at logical page 0
+        m.step()
+        m.cpu.psr = 0x0C00_0000 // user mode, interrupts off
+        m.cpu.pc = 4
+        XCTAssertEqual(m.insideBlockingRead(), false)
+        XCTAssertFalse(m.blockingReadIsWimp)
+        m.step()
+        XCTAssertEqual(m.insideBlockingRead(), true)
+        XCTAssertTrue(m.blockingReadIsWimp)
+        m.cpu.psr = 0x0C00_0002 // IRQ
+        XCTAssertNil(m.insideBlockingRead())
+        XCTAssertTrue(m.blockingReadIsWimp)
+        m.cpu.psr = 0x0C00_0000
+        XCTAssertEqual(m.insideBlockingRead(), false)
+        XCTAssertFalse(m.blockingReadIsWimp)
+    }
+
     /// A restore's discs may be nobody else's: reopened just for it.
     func testRestoreReopensItsDiscs() throws {
         let path = NSTemporaryDirectory() + "restore-\(UUID().uuidString).adf"

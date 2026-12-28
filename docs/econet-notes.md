@@ -130,7 +130,7 @@ This is Acorn's file server for an Archimedes, developed with Oak Solutions. Its
 
 See `docs/progress.md`. Two differences from MacBeeb's ADLC were needed by RISC OS (TDRA and RDA as level interrupts; a station's receiver hearing its own transmission).
 
-**Level 4, as set up by MacArch** (`ArchimedesCore/Econet/Level4.swift`, tested by `Level4Tests` against Release 3):
+**Level 4, as set up by MacArch** (`media/src/level4.rs`, tested by `Level4Tests` against Release 3):
 - The disc is read with `ADFSDiscReader` (E format: new map, fragment addresses resolved). Release 3's `!Server.!Run` refuses RISC OS before 3.10; Issue 2's loads Econet 5.56 and NetFS 5.60 from its own !System instead.
 - The server's hard disc (old map, 20 MB ST506, or 40 MB IDE on an A5000) holds !Server, !System, !Manager, !NetUtils, !Spooler and !Merge, and a `$.!Boot` Obey file with boot option 2 (*Opt 4,2): `/ADFS::4.$.!System`, `Run ADFS::4.$.!Server.!Boot`, `Desktop /ADFS::4.$.!Server`. The server starts in the desktop, its icon reading "Ready", in about 30 s from power-on.
 - The supplied `Exports` exports `ADFS 4 $`, so the clients see the whole disc (77 objects in the root at most). The supplied `Users` file has SYST (no password), BOOT, Class1-3 and GUEST.
@@ -146,7 +146,7 @@ See `docs/progress.md`. Two differences from MacBeeb's ADLC were needed by RISC 
 
 ## Internet Econet (as built)
 
-MacBeeb's client and gateway, ported (`Econet/EconetGateway.swift`, `Econet/Internet/`), speaking acornplayground's room protocol (econet/docs/protocol.md), so MacArch and MacBeeb share rooms. The gateway is an `EconetLineDevice` on the line (devices are ports after the machines', transmitting as the remote stations they stand in for). Times are the network's ticks: a line is held at most 2 s, a frame from the room waits at most 0.1 s for the line.
+MacBeeb's client and gateway, ported (`core/src/econet/gateway.rs`; in Swift `Econet/Internet/`), speaking acornplayground's room protocol (econet/docs/protocol.md), so MacArch and MacBeeb share rooms. The gateway is an `EconetLineDevice` on the line (devices are ports after the machines', transmitting as the remote stations they stand in for). Times are the network's ticks: a line is held at most 2 s, a frame from the room waits at most 0.1 s for the line.
 
 RISC OS's Econet module waits for an acknowledgement while the line is held with flags, as NFS does: `EconetGatewayTests` (two networks joined by a simulated room) pass at 0, 20 and 80 ms each way, and "not listening" comes through. Against a local service (`npm run dev`): two MacArch networks in a room (`InternetEconetLiveTests`, MACARCH_ECONET_SERVICE), and the app self-tests (MACARCH_SELFTEST_INTERNET=host|guest) with MacBeeb's (`-MacBeebNetworkSelfTestTemplate internetHost|internetGuest`): a Model B in MacBeeb logs on to MacArch's Level 4 server and catalogues it, and an A3000 to MacBeeb's Level 2 server.
 

@@ -138,33 +138,28 @@ Native and WASM assert the same fixtures (`Packages/ArchimedesCore/Tests/Fixture
 
 ## Measurements
 
-Apple M4 Max, macOS 27, release builds, Zarch from a CMOS reset with arclibre.rom:
+The Rust core, on the Mac the comparison with the Swift core was run on, with
+other builds running beside it; an A3000 with ArcLibre 0.10.0 (2 MB):
 
 | | |
 |---|---|
-| Native (`macarch-cli run --seconds 40`) | 37.9× real time (1.05 s wall) |
-| WASM in Node 24 (same 40 s, launcher running) | 27.7× real time (1.44 s wall): ~73 % of native |
-| Chrome 153, interactive | 100 % of real time, 50 frames/s; a 4 ms slice of guest time takes 0.40 ms median, 0.70 ms p95 |
-| Module | 55.3 MB stripped; 19.6 MB gzip -9, 12.7 MB brotli -q 11 |
-| Startup | instantiate ~35 ms (Node), create machine ~33 ms; page ready ~130 ms from localhost |
-| Linear memory | ~50 MB with one machine running |
-| Snapshot | ~3 MB under WASM (stored deflate blocks); natively zlib-compressed. Both formats read on either side |
+| Native (`macarch-cli run --seconds 40`) | 40× real time (1.0 s wall) |
+| WASM in Node 22 (40 s, Zarch started by the launcher) | 33× real time (1.20 s wall; 2.16 s with the Swift core) |
+| WASM in Node 22, A5000 (the same) | 11× real time (3.55 s wall; 8.49 s with the Swift core) |
+| Module | 0.86 MB; 332 KB gzip -9, 255 KB brotli -q 11 (the Swift core's: 55.5 MB) |
+| Startup | instantiate ~2 ms (Node), create machine ~8 ms once warm, 125 ms the first time |
+| Linear memory | ~12 MB with one machine running |
+| Snapshot | zlib-compressed, as natively (55 KB at ArcLibre's prompt); Swift builds' read, and the other way round |
+
+The page hasn't been measured in a browser since the core moved to Rust.
 
 ## Limitations and next steps
 
-- **Size.** Most of the module is ICU data and code from full `Foundation`
-  (`FoundationInternationalization`). Moving the core to `FoundationEssentials`
-  on WASI would remove it, but it touches ~200 call sites (`String(format:)`,
-  `NSString` paths, `trimmingCharacters`, POSIX calls), so it was left for a
-  separate change. Serve with brotli/gzip meanwhile.
-- **Snapshots are uncompressed under WASM** (the fallback writes stored deflate
-  blocks). They are still valid zlib streams, so native reads them.
 - Hard discs (`HardDiscImage` is file-descriptor based), Econet and the
   debugger aren't exposed to the browser. Floppy writes stay in memory
   (`arc_floppy_contents` can export them; the page doesn't offer that yet).
 - **Cloudflare isn't attempted here.** The module uses only the WASI calls the
-  shim stubs, so it should instantiate in workerd. But at 19.6 MB gzipped it is over
-  Workers' published compressed size limits (check the current figures). It
-  needs the FoundationEssentials work first.
+  shim stubs, so it should instantiate in workerd, and it's now well under
+  Workers' size limits.
 - The arclibre ROM needs a CMOS reset to start the desktop (it boots to a
   Supervisor prompt from blank CMOS), which the embedding does by default.
