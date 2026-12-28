@@ -83,7 +83,10 @@ impl MachineConfiguration {
         let require = |condition: bool, message: String| {
             if condition { Ok(()) } else { Err(MachineError::BadConfiguration(message)) }
         };
-        require((1..=CURRENT_VERSION).contains(&c.version), format!("Unsupported machine configuration version {}", c.version))?;
+        require(
+            (1..=CURRENT_VERSION).contains(&c.version),
+            format!("Unsupported machine configuration version {}", c.version),
+        )?;
         require(!c.rom_paths.is_empty(), "No ROM images configured".into())?;
         require(c.model.ram_choices().contains(&c.ram_kb), format!("Unsupported memory size for {model}"))?;
         require(c.model.cpu_choices().contains(&c.cpu), format!("Unsupported processor for {model}"))?;

@@ -19,7 +19,7 @@ use crate::rtc::Pcf8583;
 use crate::scheduler::Slot;
 use crate::state::{Reader, StateResult, Writer, corrupt};
 use crate::super_io::SuperIo;
-use crate::vidc::{VideoFrame, Vidc};
+use crate::vidc::{Vidc, VideoFrame};
 use crate::wd1772::Wd1772;
 use arc_media::floppy::SharedFloppy;
 use arc_media::hard_disc::{HardDiscImage, SharedHardDisc};
@@ -613,7 +613,7 @@ impl Machine {
         let what = {
             let d = disc.lock().unwrap_or_else(PoisonError::into_inner);
             let (path, format) = (d.source_path().unwrap_or("image"), &d.geometry().format_name);
-            format!("{path} {format} sha256={}", &d.sha256()[..16])
+            format!("{path} {format} sha256={:.16}", d.sha256())
         };
         self.set_floppy(Some(disc), drive);
         self.bus.board.log.append(format!("floppy {drive}: inserted {what}"));
@@ -629,8 +629,7 @@ impl Machine {
     /// through a transfer.
     pub fn floppy_is_idle(&self, seconds: f64) -> bool {
         let fdc = &self.bus.fdc;
-        !fdc.motor_on
-            && self.ticks().wrapping_sub(fdc.motor_off_tick) >= clock::milliseconds((seconds * 1000.0) as u64)
+        !fdc.motor_on && self.ticks().wrapping_sub(fdc.motor_off_tick) >= clock::milliseconds((seconds * 1000.0) as u64)
     }
 
     /// Says the disc in `drive` has changed, as taking it out and putting

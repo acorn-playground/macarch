@@ -215,7 +215,11 @@ impl EmbeddedMachine {
         if !(0..=0x72).contains(&code) {
             return bad(format!("key code {code}"));
         }
-        if down { self.machine.key_down(code as u8) } else { self.machine.key_up(code as u8) }
+        if down {
+            self.machine.key_down(code as u8)
+        } else {
+            self.machine.key_up(code as u8)
+        }
         Ok(())
     }
 
@@ -289,8 +293,8 @@ impl EmbeddedMachine {
     /// `cmos_reset`; the launcher then waits for the desktop, types the
     /// game's start and changes discs when the game asks.
     pub fn start_classic(&mut self, game_json: &[u8], discs: &[&[u8]]) -> Result<()> {
-        let game: Game = serde_json::from_slice(game_json)
-            .map_err(|e| Failure::BadArgument(format!("game description: {e}")))?;
+        let game: Game =
+            serde_json::from_slice(game_json).map_err(|e| Failure::BadArgument(format!("game description: {e}")))?;
         if discs.is_empty() {
             return bad(format!("{} needs its discs", game.title));
         }

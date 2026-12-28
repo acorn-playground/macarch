@@ -48,6 +48,22 @@ impl<'de> Deserialize<'de> for Blob {
     }
 }
 
+/// Samples, as a property list's data: four bytes each, little-endian.
+pub struct Samples(pub Vec<f32>);
+
+impl Serialize for Samples {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_bytes(&self.0.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>())
+    }
+}
+
+impl<'de> Deserialize<'de> for Samples {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let bytes = Blob::deserialize(d)?.0;
+        Ok(Samples(bytes.as_chunks().0.iter().map(|b| f32::from_le_bytes(*b)).collect()))
+    }
+}
+
 /// An argument that may be left out: an array of none or one.
 pub struct Maybe<T>(pub Option<T>);
 

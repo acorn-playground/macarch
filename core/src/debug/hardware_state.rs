@@ -102,10 +102,7 @@ fn memc(m: &Memc) -> Section {
         rows.add("Mapped pages", format!("{mapped} of {pages}"));
         if let Some(c) = &m.cache {
             rows.add("ARM3 cache", on_off(c.enabled()));
-            rows.add(
-                "Cacheable / updateable / disruptive",
-                list(&[c.cacheable, c.updateable, c.disruptive], 8),
-            );
+            rows.add("Cacheable / updateable / disruptive", list(&[c.cacheable, c.updateable, c.disruptive], 8));
         }
     })
 }
@@ -221,18 +218,27 @@ fn wd1772(bus: &Bus) -> Section {
         rows.add("Status", hex(f.status, 2));
         let registers = format!("{} / {} / {}", f.track_register, f.sector_register, hex(f.data_register, 2));
         rows.add("Track / sector / data", registers);
-        rows.add("Command", match f.command {
-            wd1772::Command::Idle => "idle".into(),
-            c => format!("{}, phase {}", c.name(), f.phase),
-        });
-        rows.add("Next event", if sched.is_scheduled(Slot::Floppy) {
-            format!("in {} ticks", sched.due_time(Slot::Floppy).wrapping_sub(sched.ticks))
-        } else {
-            "none".into()
-        });
-        rows.add("Selected", f.selected_drive.map_or("none".into(), |d| {
-            format!("drive {d}, side {}, {} density", f.side, if f.double_density { "double" } else { "single" })
-        }));
+        rows.add(
+            "Command",
+            match f.command {
+                wd1772::Command::Idle => "idle".into(),
+                c => format!("{}, phase {}", c.name(), f.phase),
+            },
+        );
+        rows.add(
+            "Next event",
+            if sched.is_scheduled(Slot::Floppy) {
+                format!("in {} ticks", sched.due_time(Slot::Floppy).wrapping_sub(sched.ticks))
+            } else {
+                "none".into()
+            },
+        );
+        rows.add(
+            "Selected",
+            f.selected_drive.map_or("none".into(), |d| {
+                format!("drive {d}, side {}, {} density", f.side, if f.double_density { "double" } else { "single" })
+            }),
+        );
         floppy_drives(rows, &bus.drives);
     })
 }
@@ -264,11 +270,14 @@ impl Machine {
             out.push(section("Hard disc (HD63463)", |rows| {
                 rows.add("Status / SSB", format!("{} / {}", hex(h.status, 2), hex(h.ssb, 2)));
                 rows.add("Command", hex(h.command, 2));
-                rows.add("Specified", if h.specified {
-                    format!("{} cylinders, {} heads, {} sectors", h.nc + 1, h.nh + 1, h.ns + 1)
-                } else {
-                    "no".into()
-                });
+                rows.add(
+                    "Specified",
+                    if h.specified {
+                        format!("{} cylinders, {} heads, {} sectors", h.nc + 1, h.nh + 1, h.ns + 1)
+                    } else {
+                        "no".into()
+                    },
+                );
                 rows.add("Data request", if h.data_request { "yes" } else { "no" });
                 for (u, d) in h.drives.iter().enumerate() {
                     let what = d.as_ref().map_or("none".into(), |d| {

@@ -302,8 +302,14 @@ impl expr::Context for Values<'_> {
 }
 
 /// The flags in R15 and their names.
-const FLAGS: [(char, u32); 6] =
-    [('N', arm::FLAG_N), ('Z', arm::FLAG_Z), ('C', arm::FLAG_C), ('V', arm::FLAG_V), ('I', arm::FLAG_I), ('F', arm::FLAG_F)];
+const FLAGS: [(char, u32); 6] = [
+    ('N', arm::FLAG_N),
+    ('Z', arm::FLAG_Z),
+    ('C', arm::FLAG_C),
+    ('V', arm::FLAG_V),
+    ('I', arm::FLAG_I),
+    ('F', arm::FLAG_F),
+];
 
 pub fn flag_text(psr: u32) -> String {
     FLAGS.iter().map(|&(name, bit)| if psr & bit != 0 { name } else { name.to_ascii_lowercase() }).collect()
@@ -413,7 +419,8 @@ impl Debugger {
             || self.profiling
             || self.replay.is_some()
             || self.basic_hooks.0 != NOWHERE;
-        self.watches_lines = self.profiling || matches!(self.command, Some(RunCommand::NextFrame | RunCommand::NextScanline));
+        self.watches_lines =
+            self.profiling || matches!(self.command, Some(RunCommand::NextFrame | RunCommand::NextScanline));
     }
 
     // MARK: Breakpoints

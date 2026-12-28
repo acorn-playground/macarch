@@ -44,8 +44,7 @@ enum Node {
 
 const WORD_OPERATORS: [&str; 6] = ["AND", "DIV", "EOR", "MOD", "NOT", "OR"];
 const PSEUDO_VARIABLES: [&str; 8] = ["PAGE", "TOP", "LOMEM", "HIMEM", "ERL", "ERR", "TRUE", "FALSE"];
-const SYMBOLS: [&str; 17] =
-    ["<>", "<=", ">=", "+", "-", "*", "/", "^", "=", "<", ">", "(", ")", "?", "!", "$", ","];
+const SYMBOLS: [&str; 17] = ["<>", "<=", ">=", "+", "-", "*", "/", "^", "=", "<", ">", "(", ")", "?", "!", "$", ","];
 
 const LEVELS: [&[&str]; 6] =
     [&["OR", "EOR"], &["AND"], &["=", "<>", "<", ">", "<=", ">="], &["+", "-"], &["*", "/", "DIV", "MOD"], &["^"]];

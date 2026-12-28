@@ -117,7 +117,7 @@ impl SectorHeader {
 }
 
 /// Each track's sectors, by `track * 2 + side`.
-pub(crate) type Layouts = Vec<Vec<SectorHeader>>;
+pub type Layouts = Vec<Vec<SectorHeader>>;
 
 /// A floppy disc image with a copy-on-write overlay. The base image bytes
 /// are never modified (clones share them); writes land in the overlay, by
@@ -153,7 +153,7 @@ impl FloppyImage {
     }
 
     /// Track-level image: `store` holds sector data at each header's `data_offset`.
-    pub(crate) fn with_layouts(
+    pub fn with_layouts(
         store: Vec<u8>,
         layouts: Option<Layouts>,
         geometry: DiscGeometry,

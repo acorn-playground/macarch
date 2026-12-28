@@ -694,7 +694,10 @@ pub fn set(memc: &mut Memc, workspace: u32, kind: VariableKind, a: u32, value: &
                 return false;
             }
             let mut write = |address: u32, bytes: &[u8]| {
-                bytes.iter().enumerate().all(|(i, b)| memc.debug_write(address.wrapping_add(i as u32), *b, Space::Logical))
+                bytes
+                    .iter()
+                    .enumerate()
+                    .all(|(i, b)| memc.debug_write(address.wrapping_add(i as u32), *b, Space::Logical))
             };
             write(address, &characters) && write(a.wrapping_add(4), &[characters.len() as u8])
         }

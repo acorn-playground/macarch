@@ -124,7 +124,10 @@ pub enum DriveEvent {
     StartSpinning,
     StopSpinning,
     /// The head starts moving `steps` tracks, a step every `step_ms`.
-    SeekStart { steps: i64, step_ms: i64 },
+    SeekStart {
+        steps: i64,
+        step_ms: i64,
+    },
     /// The head's stopped.
     SeekEnd,
 }

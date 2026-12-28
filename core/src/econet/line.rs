@@ -10,7 +10,7 @@
 //! stations can share the line's time without rounding when the two apps are
 //! connected. The quantum and delay are MacBeeb's: 16 µs.
 
-use super::{DELAY, DEFAULT_CLOCK_RATE, LineState, Symbol, bit_time};
+use super::{DEFAULT_CLOCK_RATE, DELAY, LineState, Symbol, bit_time};
 use std::sync::Arc;
 
 /// The line, as an observer sees it: every byte-time anyone transmitted.
@@ -238,7 +238,8 @@ impl EconetLine {
             t.last_end = t.last_end.max(s.time + byte_time);
         }
         if self.observed {
-            let event = |s: &Sent| LineEvent { time: s.time, station: s.station, symbol: s.symbol, collided: s.collided };
+            let event =
+                |s: &Sent| LineEvent { time: s.time, station: s.station, symbol: s.symbol, collided: s.collided };
             self.events.extend(sent.iter().map(event));
         }
         // A byte's received when its last bit is in.

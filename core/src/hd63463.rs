@@ -404,7 +404,11 @@ impl Hd63463 {
             }
             _ => return Ok(()),
         }
-        if self.remaining == 0 { self.finish_transfer(board) } else { self.request_data(board) }
+        if self.remaining == 0 {
+            self.finish_transfer(board)
+        } else {
+            self.request_data(board)
+        }
         Ok(())
     }
 

@@ -484,7 +484,8 @@ impl Wd1772 {
         }
         if self.phase == 4 {
             // Verify: an ID field on this track must carry the track register's value.
-            let found = self.visible_headers(drives).iter().any(|h| h.cylinder == self.track_register && !h.id_crc_error);
+            let found =
+                self.visible_headers(drives).iter().any(|h| h.cylinder == self.track_register && !h.id_crc_error);
             self.finish(if found { 0 } else { st::NOT_FOUND }, drives, board);
         }
     }
@@ -513,7 +514,11 @@ impl Wd1772 {
             2 => {
                 let data = match (self.drive(drives).and_then(Drive::image), &self.current_sector) {
                     (Some(disc), Some(h)) => {
-                        if self.command == Command::ReadSector { disc.read_data(h) } else { Vec::new() }
+                        if self.command == Command::ReadSector {
+                            disc.read_data(h)
+                        } else {
+                            Vec::new()
+                        }
                     }
                     _ => return self.finish(st::NOT_FOUND, drives, board),
                 };
@@ -531,7 +536,8 @@ impl Wd1772 {
                 if self.deliver_byte(board) { board.after(Slot::Floppy, BYTE) } else { self.wait(4, 3 * BYTE, board) }
             }
             4 => {
-                if self.command == Command::ReadSector && self.current_sector.as_ref().is_some_and(|h| h.data_crc_error) {
+                if self.command == Command::ReadSector && self.current_sector.as_ref().is_some_and(|h| h.data_crc_error)
+                {
                     // Data field CRC error terminates the command.
                     self.finish(st::CRC_ERROR, drives, board);
                 } else if self.command_register & 0x10 != 0 {
@@ -566,7 +572,8 @@ impl Wd1772 {
                     board.after(Slot::Floppy, BYTE);
                 } else {
                     self.set_drq(false, board);
-                    if let (Some(mut disc), Some(h)) = (self.drive(drives).and_then(Drive::image), &self.current_sector) {
+                    if let (Some(mut disc), Some(h)) = (self.drive(drives).and_then(Drive::image), &self.current_sector)
+                    {
                         disc.write_data(h, &self.buffer);
                     }
                     self.wait(4, 3 * BYTE, board);
@@ -814,7 +821,9 @@ impl Wd1772 {
         self.data_register = r.u8()?;
         self.command_register = r.u8()?;
         let name = r.string()?;
-        let Some(command) = Command::ALL.into_iter().find(|c| c.name() == name) else { return corrupt("floppy command") };
+        let Some(command) = Command::ALL.into_iter().find(|c| c.name() == name) else {
+            return corrupt("floppy command");
+        };
         self.command = command;
         self.step_direction = r.i64()?.signum();
         self.type_i = r.bool()?;

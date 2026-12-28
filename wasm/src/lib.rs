@@ -328,9 +328,8 @@ pub unsafe extern "C" fn arc_start_classic(
         let (json, mut packed) = unsafe { (bytes(json, json_len)?, bytes(discs, discs_len)?) };
         let mut list = Vec::new();
         while !packed.is_empty() {
-            let disc = packed.split_first_chunk().and_then(|(n, rest)| {
-                rest.split_at_checked(u32::from_le_bytes(*n) as usize)
-            });
+            let disc =
+                packed.split_first_chunk().and_then(|(n, rest)| rest.split_at_checked(u32::from_le_bytes(*n) as usize));
             let Some((disc, rest)) = disc else { return Err(Failure::BadArgument("truncated disc list".into())) };
             list.push(disc);
             packed = rest;

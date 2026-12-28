@@ -2,11 +2,11 @@
 //! machine models, and whatever else works from bytes and paths.
 
 use crate::wire::{
-    Blob, Configuration, Fault, Json, Maybe, WireFrame, WireHostFile, WireItem, WireRom, items_in, items_out,
+    Blob, Configuration, Fault, Json, Maybe, Samples, WireFrame, WireHostFile, WireItem, WireRom, items_in, items_out,
 };
 use crate::{Answer, Args, answer, done, maybe, unknown};
 use arc_core::configuration;
-use arc_core::debug::{basic_expression::BasicExpression, flag_text};
+use arc_core::debug::{basic_expression::BasicExpression, basic_memory::BasicValue, flag_text};
 use arc_core::econet::mandelbrot_network as network;
 use arc_core::keyboard;
 use arc_core::noise;
@@ -198,6 +198,10 @@ fn basic_call(name: &str, args: Args) -> Answer {
         "listLine" => answer(basic::list_line(&bytes(args)?)),
         "tokenise" => answer(Blob(basic::tokenise(&text(args)?).map_err(Error::from)?)),
         "lineNumbers" => answer(basic::line_numbers(&text(args)?).map_err(Error::from)?),
+        "valueText" => {
+            let (value,): (BasicValue,) = args.get()?;
+            answer(value.to_string())
+        }
         "checkExpression" => {
             BasicExpression::parse(&text(args)?)?;
             done()
@@ -222,6 +226,10 @@ fn bytes_call(name: &str, args: Args) -> Answer {
         "inflate" => {
             let (bytes, expected): (Blob, usize) = args.get()?;
             maybe(zlib::inflate_raw(&bytes.0, expected).map(Blob))
+        }
+        "compress" => {
+            let (bytes, level): (Blob, u32) = args.get()?;
+            answer(Blob(zlib::compress(&bytes.0, level)))
         }
         "isZip" => answer(zip::is_zip(&bytes(args)?)),
         "zip" => {
@@ -258,9 +266,10 @@ fn bytes_call(name: &str, args: Args) -> Answer {
         }
         "driveSounds" => {
             let (folder,): (String,) = args.get()?;
-            maybe(noise::DriveSounds::load(folder.as_ref()).map(|s| (s.rate, s.samples().to_vec())))
+            let samples = |s: &noise::DriveSounds| s.samples().iter().cloned().map(Samples).collect::<Vec<_>>();
+            maybe(noise::DriveSounds::load(folder.as_ref()).map(|s| (s.rate, samples(&s))))
         }
-        "wav" => maybe(noise::decode_wav(&bytes(args)?)),
+        "wav" => maybe(noise::decode_wav(&bytes(args)?).map(|(rate, samples)| (rate, Samples(samples)))),
         "snapshotHeader" => answer(Json(snapshot::header(&bytes(args)?)?)),
         _ => unknown(name),
     }
@@ -328,18 +337,11 @@ fn configuration_call(name: &str, args: Args) -> Answer {
             };
             answer(MachineModel::ALL.map(facts))
         }
-        "cpus" => {
-            answer(CpuType::ALL.map(|c| (c.name(), c.display_name(), c.is_arm3(), c.turbo_shift())))
-        }
+        "cpus" => answer(CpuType::ALL.map(|c| (c.name(), c.display_name(), c.is_arm3(), c.turbo_shift()))),
         "monitors" => answer(MonitorType::ALL.map(|m| (m.name(), m.display_name()))),
         "settings" => {
             // (The fixed ones, and the numbered ones made for 0.)
-            answer((
-                CmosSetting::BOOT,
-                CmosSetting::file_system(0),
-                CmosSetting::drive(0),
-                CmosSetting::rma_size(0),
-            ))
+            answer((CmosSetting::BOOT, CmosSetting::file_system(0), CmosSetting::drive(0), CmosSetting::rma_size(0)))
         }
         "physical" => {
             let (setting,): (CmosSetting,) = args.get()?;
@@ -400,18 +402,14 @@ fn mandelbrot_call(name: &str, args: Args) -> Answer {
             let (ack,): (mandelbrot::Ack,) = args.get()?;
             answer(ack.status_text())
         }
-        "bodyNames" => {
-            answer((0..=u8::MAX).filter_map(|k| Some((k, mandelbrot::body_name(k)?))).collect::<Vec<_>>())
-        }
+        "bodyNames" => answer((0..=u8::MAX).filter_map(|k| Some((k, mandelbrot::body_name(k)?))).collect::<Vec<_>>()),
         "decodeErrorText" => {
             let (error,): (mandelbrot::DecodeError,) = args.get()?;
             answer(error.to_string())
         }
         // Its network.
         "texts" => answer((network::BOOT_FILE, network::GUIDE_BOOT_FILE)),
-        "guestFiles" => {
-            answer(mandelbrot::guest_files().map(|f| (f.name, f.file_type, Blob(f.contents))))
-        }
+        "guestFiles" => answer(mandelbrot::guest_files().map(|f| (f.name, f.file_type, Blob(f.contents)))),
         "serverItems" => answer(items_out(network::server_items(&disc(args)?)?)),
         "fileServerDisc" => {
             let (disc, geometry): (Blob, HardDiscGeometry) = args.get()?;
@@ -530,7 +528,8 @@ fn rom_call(name: &str, args: Args) -> Answer {
         }
         "scan" => {
             let (entries,): (Vec<(String, String, Blob)>,) = args.get()?;
-            let entry = |(name, folder, data): (String, String, Blob)| rom_importer::Entry { name, folder, data: data.0 };
+            let entry =
+                |(name, folder, data): (String, String, Blob)| rom_importer::Entry { name, folder, data: data.0 };
             scan_out(rom_importer::scan(&entries.into_iter().map(entry).collect::<Vec<_>>()))
         }
         "entries" => {

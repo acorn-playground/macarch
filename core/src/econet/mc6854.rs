@@ -520,9 +520,11 @@ impl Mc6854 {
                     // What's still in the shift register: the last byte, if the
                     // last two were the check bytes.
                     match self.pipeline.make_contiguous() {
-                        &mut [Some(byte), None, None] => {
-                            self.store(RxEntry { byte, address: self.pipeline_starts_frame, end: Some(FrameEnd::Valid) })
-                        }
+                        &mut [Some(byte), None, None] => self.store(RxEntry {
+                            byte,
+                            address: self.pipeline_starts_frame,
+                            end: Some(FrameEnd::Valid),
+                        }),
                         _ => self.end_frame(FrameEnd::Error),
                     }
                 }

@@ -313,7 +313,11 @@ impl Machine {
             return None;
         }
         let record = |(i, d): (usize, &Option<SharedHardDisc>)| {
-            d.as_ref().map(|d| SnapshotHardDisc { unit: i + 1, path: d.path().to_string(), write_count: d.write_count() })
+            d.as_ref().map(|d| SnapshotHardDisc {
+                unit: i + 1,
+                path: d.path().to_string(),
+                write_count: d.write_count(),
+            })
         };
         Some(self.bus.hard_discs().iter().enumerate().filter_map(record).collect())
     }

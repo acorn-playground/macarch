@@ -2,7 +2,7 @@
 //! WebAssembly module is. Its machine is lent to Swift, and stays at the
 //! same address however its state is replaced.
 
-use crate::wire::{Blob, Fault, Maybe};
+use crate::wire::{Blob, Fault, Maybe, Samples};
 use crate::{Answer, ArcReply, Args, answer, done, give, maybe, slice, string, unknown};
 use arc_core::embedding::EmbeddedMachine;
 use arc_core::machine::Machine;
@@ -11,7 +11,8 @@ use std::ffi::c_char;
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn arc_embedded_new(args: *const u8, count: usize, fault: *mut ArcReply) -> *mut EmbeddedMachine {
     let make = || {
-        let (model, ram_kb, cmos_reset, rom): (String, usize, bool, Blob) = Args(unsafe { slice(args, count) }).get()?;
+        let (model, ram_kb, cmos_reset, rom): (String, usize, bool, Blob) =
+            Args(unsafe { slice(args, count) }).get()?;
         EmbeddedMachine::new(&model, ram_kb, cmos_reset, &rom.0).map_err(Fault::from)
     };
     unsafe { give(make(), fault) }
@@ -71,12 +72,12 @@ fn call(e: &mut EmbeddedMachine, name: &str, args: Args) -> Answer {
             let p = &e.picture;
             return answer((Blob(p.rgba.clone()), p.number, p.width, p.height, p.scale_x, p.scale_y));
         }
-        "frameChecksum" => return answer(e.frame_checksum()),
+        "frameChecksum" => return answer(e.frame_checksum() as i64),
         "setAudioRate" => {
             let (rate,): (f64,) = args.get()?;
             e.set_audio_rate(rate);
         }
-        "takeAudio" => return answer(e.take_audio()),
+        "takeAudio" => return answer(Samples(e.take_audio())),
         "readMemory" => {
             let (address, count, logical): (u32, i64, bool) = args.get()?;
             return answer(Blob(e.read_memory(address, count, logical)?));

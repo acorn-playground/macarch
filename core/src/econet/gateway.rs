@@ -73,9 +73,13 @@ impl GatewayMessage {
 pub enum Activity {
     Idle,
     /// Holding the line for a remote station's answer.
-    Holding { station: u8 },
+    Holding {
+        station: u8,
+    },
     /// Waiting for a local station to answer a frame from the room.
-    AwaitingLocal { station: u8 },
+    AwaitingLocal {
+        station: u8,
+    },
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug, Serialize)]
@@ -120,11 +124,17 @@ fn final_stage(scout: &[u8]) -> i64 {
 enum State {
     Idle,
     /// Flags on the line until the room answers (or `deadline`).
-    Holding { transaction: Transaction, deadline: u64 },
+    Holding {
+        transaction: Transaction,
+        deadline: u64,
+    },
     /// Sent a frame here for `transaction.remote`; waiting for the local
     /// station's answer, or the line to go quiet after `since` (once the
     /// frame's gone).
-    AwaitingLocal { transaction: Transaction, since: Option<u64> },
+    AwaitingLocal {
+        transaction: Transaction,
+        since: Option<u64>,
+    },
 }
 
 struct Inner {

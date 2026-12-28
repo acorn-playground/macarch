@@ -337,7 +337,7 @@ impl Vidc {
     }
 
     /// Line duration in 24 MHz ticks.
-    fn line_ticks(&self) -> u64 {
+    pub fn line_ticks(&self) -> u64 {
         let pixels = if self.h.cycle == 0 { 1024 } else { self.h_cycle_pixels() as u64 };
         self.pixel_ticks(pixels).max(64)
     }

@@ -40,10 +40,8 @@ fn item(path: &[&str], data: &[u8], file_type: u16) -> Item {
 /// in `$.LIBRARY`, and the workers' boot file.
 pub fn server_items(level4_disc: &[u8]) -> Result<Vec<Item>> {
     let mut items = level4::server_items(level4_disc)?;
-    let readable = |path: &[&str], data: &[u8], file_type| Item {
-        attributes: PUBLIC_READ,
-        ..item(path, data, file_type)
-    };
+    let readable =
+        |path: &[&str], data: &[u8], file_type| Item { attributes: PUBLIC_READ, ..item(path, data, file_type) };
     items.extend(guest_files().iter().map(|f| readable(&[LIBRARY, &f.name], &f.contents, f.file_type)));
     items.push(readable(&[BOOT_USER, "!ArmBoot"], BOOT_FILE.as_bytes(), OBEY));
     Ok(items)

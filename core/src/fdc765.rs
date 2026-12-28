@@ -399,7 +399,7 @@ impl Fdc765 {
             0x0E => self.finish(&[0; 10], false, board), // Dump Registers
             0x12 | 0x13 => self.finish(&[], false, board), // Perpendicular, Configure
             0x14 => self.finish(&[if op & 0x80 != 0 { 0x10 } else { 0 }], false, board), // Lock / Unlock
-            _ => self.finish(&[0x80], false, board), // invalid
+            _ => self.finish(&[0x80], false, board),    // invalid
         }
     }
 

@@ -2,7 +2,7 @@
 //! pointer follower.
 
 use crate::discs::{ArcFloppy, share, share_list};
-use crate::wire::{Blob, Configuration, Fault, Json, Maybe, WireRom};
+use crate::wire::{self, Blob, Configuration, Fault, Json, Maybe, WireRom};
 use crate::{Answer, ArcReply, Args, answer, debugger, done, give, maybe, slice, string, unknown};
 use arc_core::arm::{Mode, PC_MASK};
 use arc_core::audio::{BoxResampler, Samples};
@@ -463,8 +463,11 @@ fn machine_call(m: &mut Machine, name: &str, args: Args) -> Answer {
             answer((l.caps_lock, l.num_lock, l.scroll_lock, l.drive))
         }
         "driveSounds" => {
-            let (sounds,): (Maybe<(f64, Vec<Vec<f32>>)>,) = args.get()?;
-            let sounds = sounds.0.and_then(|(rate, samples)| DriveSounds::new(rate, samples)).map(Arc::new);
+            let (sounds,): (Maybe<(f64, Vec<wire::Samples>)>,) = args.get()?;
+            let sounds = sounds
+                .0
+                .and_then(|(rate, samples)| DriveSounds::new(rate, samples.into_iter().map(|s| s.0).collect()))
+                .map(Arc::new);
             m.bus.board.noises.set_sounds(sounds);
             done()
         }
@@ -484,9 +487,7 @@ fn machine_call(m: &mut Machine, name: &str, args: Args) -> Answer {
             let (created_by, level): (String, u32) = args.get()?;
             answer(Blob(m.snapshot(&created_by, level)))
         }
-        "sections" => {
-            answer(m.state_sections().into_iter().map(|(tag, bytes)| (tag, Blob(bytes))).collect::<Vec<_>>())
-        }
+        "sections" => answer(m.state_sections().into_iter().map(|(tag, bytes)| (tag, Blob(bytes))).collect::<Vec<_>>()),
 
         // Reports
         "status" => answer(m.status()),
@@ -539,9 +540,7 @@ fn machine_call(m: &mut Machine, name: &str, args: Args) -> Answer {
         "deviceLog" => log(&m.bus.board.log, String::clone),
         "floppyTrace" => log(&m.bus.fdc.trace, |e| (e.tick, e.pc, e.text.clone())),
         "camLog" => log(&m.bus.memc.cam_log, ToString::to_string),
-        "mappedPages" => {
-            answer(m.bus.memc.mapped_pages())
-        }
+        "mappedPages" => answer(m.bus.memc.mapped_pages()),
         "watchPage" => {
             let (page,): (Maybe<u32>,) = args.get()?;
             m.bus.memc.watched_page = page.0;
@@ -582,7 +581,7 @@ fn machine_call(m: &mut Machine, name: &str, args: Args) -> Answer {
         }
         "sound" => {
             let v = &m.bus.vidc;
-            answer((v.sound_bytes_output, v.sound_bytes_non_silent, v.sound_hash))
+            answer((v.sound_bytes_output, v.sound_bytes_non_silent, v.sound_hash as i64))
         }
         "video" => answer((m.bus.vidc.bits_per_pixel(), m.bus.vidc.pixel_clock_mhz())),
         "heldKeys" => answer(m.bus.keyboard.held.iter().collect::<Vec<_>>()),

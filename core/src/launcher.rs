@@ -24,7 +24,10 @@ pub enum LaunchEvent {
 enum Click {
     /// For it to appear (when it did, and since when the discs have been
     /// quiet, in seconds).
-    Waiting { icon_since: Option<f64>, quiet_since: Option<f64> },
+    Waiting {
+        icon_since: Option<f64>,
+        quiet_since: Option<f64>,
+    },
     /// Steering the pointer to it.
     Steering((i64, i64)),
     Done,

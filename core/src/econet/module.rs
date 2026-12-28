@@ -132,11 +132,13 @@ impl EconetModule {
             .rx_fifo
             .iter()
             .map(|e| {
-                let (address, end) = (if e.address { "(address)" } else { "" }, if e.end.is_some() { "(end)" } else { "" });
+                let (address, end) =
+                    (if e.address { "(address)" } else { "" }, if e.end.is_some() { "(end)" } else { "" });
                 format!("{:02X}{address}{end}", e.byte)
             })
             .collect();
-        let clock = if a.no_clock { "no clock (/DCD high)".into() } else { format!("clock, bit time {} ticks", a.bit_time) };
+        let clock =
+            if a.no_clock { "no clock (/DCD high)".into() } else { format!("clock, bit time {} ticks", a.bit_time) };
         [
             format!("station: {}", self.station),
             format!("line: {}, {clock}", if self.plugged_in { "plugged in" } else { "not plugged in" }),

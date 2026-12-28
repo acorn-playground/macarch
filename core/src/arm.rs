@@ -391,8 +391,11 @@ impl Arm2 {
     fn exception<B: ArmBus>(&mut self, bus: &mut B, vector: Vector, return_address: u32) {
         let index = (vector as u32 >> 2) as usize & 7;
         self.exception_counts[index] = self.exception_counts[index].wrapping_add(1);
-        self.last_exception =
-            Some(ExceptionRecord { vector, address: self.current_instruction_address, instruction_count: self.instruction_count });
+        self.last_exception = Some(ExceptionRecord {
+            vector,
+            address: self.current_instruction_address,
+            instruction_count: self.instruction_count,
+        });
         let saved = (return_address & PC_MASK) | self.psr;
         let new_mode = match vector {
             Vector::Irq => 2,
@@ -704,14 +707,22 @@ impl Arm2 {
                 let borrow = 1 - self.carry();
                 result = a.wrapping_sub(op2).wrapping_sub(borrow);
                 if flags {
-                    self.set_nzcv(result, (a as u64 >= op2 as u64 + borrow as u64) as u32, ((a ^ op2) & (a ^ result)) >> 31);
+                    self.set_nzcv(
+                        result,
+                        (a as u64 >= op2 as u64 + borrow as u64) as u32,
+                        ((a ^ op2) & (a ^ result)) >> 31,
+                    );
                 }
             }
             0x7 => {
                 let borrow = 1 - self.carry();
                 result = op2.wrapping_sub(a).wrapping_sub(borrow);
                 if flags {
-                    self.set_nzcv(result, (op2 as u64 >= a as u64 + borrow as u64) as u32, ((op2 ^ a) & (op2 ^ result)) >> 31);
+                    self.set_nzcv(
+                        result,
+                        (op2 as u64 >= a as u64 + borrow as u64) as u32,
+                        ((op2 ^ a) & (op2 ^ result)) >> 31,
+                    );
                 }
             }
             0x8..=0xB => {
@@ -840,8 +851,11 @@ impl Arm2 {
         }
 
         if load {
-            let value =
-                if byte { bus.read_byte(address) } else { bus.read_word(address, false).rotate_right((address & 3) << 3) };
+            let value = if byte {
+                bus.read_byte(address)
+            } else {
+                bus.read_word(address, false).rotate_right((address & 3) << 3)
+            };
             if force_user {
                 bus.set_privileged(true);
             }
@@ -902,7 +916,8 @@ impl Arm2 {
         }
         watcher.data_access(self, bus, address, false);
         watcher.data_access(self, bus, address, true);
-        let value = if byte { bus.read_byte(address) } else { bus.read_word(address, false).rotate_right((address & 3) << 3) };
+        let value =
+            if byte { bus.read_byte(address) } else { bus.read_word(address, false).rotate_right((address & 3) << 3) };
         if bus.take_abort() {
             self.exception(bus, Vector::DataAbort, self.pc.wrapping_add(4));
             return;
@@ -1066,7 +1081,8 @@ impl Arm2 {
 
     /// (The interrupt lines are IOC's here, but saved with the processor.)
     pub fn save(&self, w: &mut Writer, irq_line: bool, fiq_line: bool) {
-        for v in self.r.iter().chain(&self.user_bank).chain(&self.fiq_bank).chain(&self.irq_bank).chain(&self.svc_bank) {
+        for v in self.r.iter().chain(&self.user_bank).chain(&self.fiq_bank).chain(&self.irq_bank).chain(&self.svc_bank)
+        {
             w.u32(*v);
         }
         w.u32(self.pc);

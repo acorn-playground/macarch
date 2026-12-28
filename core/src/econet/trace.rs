@@ -87,7 +87,9 @@ impl EconetTrace {
     }
 
     fn finish(&mut self, station: u8, end: u64, status: impl Fn(&Building) -> Status) {
-        let Some(built) = self.building.remove(&station).filter(|b| !b.bytes.is_empty() && self.recording) else { return };
+        let Some(built) = self.building.remove(&station).filter(|b| !b.bytes.is_empty() && self.recording) else {
+            return;
+        };
         let mut frame = EconetFrame {
             id: self.count,
             start: built.start,

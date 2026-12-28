@@ -58,7 +58,12 @@ impl std::fmt::Display for CamWrite {
             None => write!(f, "CAM {a:07X} for an absent slave MEMC: ignored"),
             Some(ppn) => {
                 let (code, ppl) = (self.page_size_code as u32, (a >> 8) & 3);
-                write!(f, "CAM {a:07X} -> ppn {ppn:02X} lpn {:X} ppl {ppl} (pagesize {}K)", decode_lpn(a, code), 4 << code)
+                write!(
+                    f,
+                    "CAM {a:07X} -> ppn {ppn:02X} lpn {:X} ppl {ppl} (pagesize {}K)",
+                    decode_lpn(a, code),
+                    4 << code
+                )
             }
         }
     }
@@ -464,7 +469,11 @@ impl Memc {
 
     pub(crate) fn write_cam(&mut self, a: u32, now: u64) {
         let page = self.decode_ppn(a);
-        self.cam_log.append(CamWrite { address: a, page: page.map(|p| p as u16), page_size_code: self.page_size_code as u8 });
+        self.cam_log.append(CamWrite {
+            address: a,
+            page: page.map(|p| p as u16),
+            page_size_code: self.page_size_code as u8,
+        });
         let Some(ppn) = page else { return };
         let old = std::mem::replace(&mut self.cam[ppn], a);
         self.cam_counter = self.cam_counter.wrapping_add(1);

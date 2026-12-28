@@ -7,7 +7,9 @@ use crate::wire::{Blob, Fault, Maybe, WireFrame};
 use crate::{Answer, ArcReply, Args, answer, done, maybe, slice, string, unknown};
 use arc_core::econet::mandelbrot::{Accepted, Assignment, MandelbrotObserver, TileEpoch, Worker, WorkerState};
 use arc_core::econet::traffic::{self, DecodeError};
-use arc_core::econet::{EconetLine, EconetTrace, Gateway, GatewayMessage, LineDevice, LineEvent, LineStation, Stations, Symbol};
+use arc_core::econet::{
+    EconetLine, EconetTrace, Gateway, GatewayMessage, LineDevice, LineEvent, LineStation, Stations, Symbol,
+};
 use arc_core::machine::Machine;
 use arc_media::mandelbrot::{Reading, Traffic};
 use serde::{Deserialize, Serialize};

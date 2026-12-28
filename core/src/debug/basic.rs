@@ -8,7 +8,9 @@
 //! step or error stop is set.
 
 use super::basic_expression::{BasicExpression, BasicExpressionError};
-use super::basic_memory::{self, BasicInterpreter, BasicLine, BasicLocation, BasicMemory, BasicValue, BasicVariable, VariableKind};
+use super::basic_memory::{
+    self, BasicInterpreter, BasicLine, BasicLocation, BasicMemory, BasicValue, BasicVariable, VariableKind,
+};
 use super::{StopReason, interpolate, yes};
 use crate::arm::{Arm2, Mode, PC_MASK};
 use crate::memc::Memc;
@@ -226,7 +228,10 @@ impl BasicDebugger {
             return None;
         }
         let i = self.interpreter(memc)?;
-        Some((if statements { i.statement } else { i.error_handler }, if errors { i.error_handler } else { i.statement }))
+        Some((
+            if statements { i.statement } else { i.error_handler },
+            if errors { i.error_handler } else { i.statement },
+        ))
     }
 
     /// An instruction with a hook is about to run.
@@ -521,7 +526,9 @@ impl BasicDebugger {
                 let list: Vec<String> = indices.iter().map(i64::to_string).collect();
                 format!("{name} has no element ({})", list.join(","))
             })?,
-            None if variable.dimensions.is_some() => return Err(format!("{name} is an array: give the element's indices")),
+            None if variable.dimensions.is_some() => {
+                return Err(format!("{name} is an array: give the element's indices"));
+            }
             None => variable.address,
         };
         let (workspace, capacity) = (m.workspace, m.capacity(address));
