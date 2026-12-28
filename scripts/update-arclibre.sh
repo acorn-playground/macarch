@@ -17,4 +17,4 @@ cp "$SRC/src/FPEmulator/LICENSE" "$DEST/LICENSE-FPEmulator"
 cp "$SRC/licenses/Squash-BSD3" "$DEST/LICENSE-Squash-BSD3"
 cp "$SRC/LICENSING.md" "$DEST/LICENSING.md"
 (cd "$DEST" && shasum -a 256 *.rom *.adf)
-echo "Add the ROMs' SHA-256s to ROMImporter.known and $DEST/README.md if they're new."
+echo "Add the ROMs' SHA-256s to KNOWN in media/src/rom_importer.rs and $DEST/README.md if they're new."

@@ -1,7 +1,7 @@
-// The WASI preview 1 imports the Swift runtime asks for, for a host with no
+// The WASI preview 1 imports the module asks for, for a host with no
 // files, environment or arguments: a browser, a Web Worker, Node or workerd.
 // The emulator never needs them to run a machine (ROMs and discs come in as
-// bytes); Foundation's startup and stdout are all that call them. stdout and
+// bytes); the runtime's startup and stdout are all that call them. stdout and
 // stderr go to the console; everything else reports "not supported".
 
 const ERRNO_SUCCESS = 0;

@@ -4,11 +4,15 @@
 # Built with swift.org's toolchain (it's only needed to build: the programs
 # carry the Swift runtime), on GNOME 50's runtime (libadwaita 1.9).
 # LINUXARCH_OFFLINE leaves out the Mac app's Sparkle dependency, which would
-# need the network.
+# need the network. The core is Rust, built with Flathub's; its crates are in
+# cargo-sources.json, which scripts/flatpak-cargo-sources.py makes from
+# Cargo.lock.
 id: com.accidentalfish.LinuxArch
 runtime: org.gnome.Platform
 runtime-version: '50'
 sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
 command: linuxarch
 finish-args:
   - --share=ipc
@@ -23,7 +27,7 @@ finish-args:
   # fitted, states that name their discs), not only through file choosers.
   - --filesystem=home
 build-options:
-  append-path: /app/swift/usr/bin
+  append-path: /app/swift/usr/bin:/usr/lib/sdk/rust-stable/bin
   env:
     LINUXARCH_OFFLINE: '1'
 modules:
@@ -58,6 +62,10 @@ modules:
 
   - name: linuxarch
     buildsystem: simple
+    build-options:
+      env:
+        CARGO_HOME: /run/build/linuxarch/cargo
+        CARGO_NET_OFFLINE: 'true'
     build-commands:
       - make install PREFIX=/app
     sources:
@@ -66,4 +74,7 @@ modules:
         skip:
           - .build
           - .flatpak-builder
+          - build
+          - target
           - web/node_modules
+      - cargo-sources.json

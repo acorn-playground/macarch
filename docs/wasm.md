@@ -1,17 +1,17 @@
 # MacArch in the browser (WebAssembly)
 
-The real `ArchimedesCore` (the same Swift emulation the Mac app runs) compiled
-to WebAssembly with the official Swift SDK, driven from a browser page. There is
-no second emulator: JavaScript only supplies time, input, files and a screen.
+The real core (the same Rust emulation the Mac app runs) compiled to
+WebAssembly, driven from a browser page. There is no second emulator:
+JavaScript only supplies time, input, files and a screen.
 
 ```text
-                 Packages/ArchimedesCore/Sources/ArchimedesCore
+                              core/ and media/
            ARM2/ARM3, MEMC, IOC, VIDC, floppy, snapshots, launcher
                                  |
-                ArchimedesEmbedding (EmbeddedMachine)
+               core/src/embedding.rs (EmbeddedMachine)
        bytes and integers in, RGBA/audio/state out; no paths, clocks, threads
                  |                                   |
-        native Swift (tests)              ArchimedesWasm: flat C-ABI exports
+        ArchimedesEmbedding (Swift, over ffi/)    wasm/: flat C-ABI exports
                                                      |
                                web/src/arc-wasm.js (buffer protocol, typed API)
                                                      |
@@ -44,38 +44,20 @@ commercial discs must not be committed or published by default.
 
 | | Verified |
 |---|---|
-| Swift | swift.org 6.4.1-RELEASE toolchain (`~/Library/Developer/Toolchains/swift-6.4.1-RELEASE.xctoolchain`) |
-| SDK | `swift-6.4.1-RELEASE_wasm` (`swift sdk list`); override with `SWIFT`/`SWIFT_SDK` |
-| Build | `swift build -c release --swift-sdk … --product ArchimedesWasm -Xswiftc -Xclang-linker -Xswiftc -mexec-model=reactor -Xlinker --strip-all` |
+| Rust | 1.101.0, with its target: `rustup target add wasm32-wasip1` |
+| Build | `cargo build --release --target wasm32-wasip1 -p arc-wasm`, stripped (`scripts/build-wasm.sh`) |
 | Node | 24.x (tests use `node:test`; Node ≥ 20) |
-| Browser | Chrome 153 (headless, via `playwright-core` 1.64 and the system Chrome) |
 
-The module is a **WASI reactor**: the host calls `_initialize` once, then the
-exports. Its only imports are `wasi_snapshot_preview1` functions (35, mostly file
-calls Foundation links but never makes); `web/src/wasi-shim.js` provides them
-with no files, environment or arguments, so the same module loads in a browser,
-a Worker, Node or workerd without any WASI library.
-
-## Porting changes to the core
-
-Small and host-neutral; native behaviour is unchanged (the full native suite passes):
-
-- `Portable/Zlib.swift`: deflate/CRC through system zlib natively; a pure-Swift
-  inflate and stored-block deflate where there's no zlib (WASI). Snapshots,
-  zip and gzip media call it instead of zlib directly.
-- `Portable/PortableSHA256.swift`: SHA-256 where there's no CryptoKit, so ROM and
-  disc identities (and snapshot checks) match native exactly.
-- `Portable/HostFiles.swift`: `open(2)` from whichever C library, and atomic
-  writes only where the host has temporary files.
-- `LockstepWorkers`: a single-threaded version where there's no Dispatch (the
-  results are the same however many threads).
-- The internet Econet rooms (URLSession, Keychain, WebSockets) are left out of
-  WASI builds (`#if !os(WASI)` around those five files).
-- One 64-bit literal in the debugger's expression evaluator (WASM's `Int` is 32 bits).
+The module is a **WASI reactor** (a `cdylib`): the host calls `_initialize`
+once, then the exports. Its only imports are the few
+`wasi_snapshot_preview1` functions Rust's standard library links;
+`web/src/wasi-shim.js` provides them with no files, environment or arguments, so
+the same module loads in a browser, a Worker, Node or workerd without any WASI
+library. Internet Econet rooms aren't in it: they're the apps' (Swift).
 
 ## ABI (version 1)
 
-All in `Sources/ArchimedesWasm/Exports.swift`; `web/src/arc-wasm.js` wraps it.
+All in `wasm/src/lib.rs`; `web/src/arc-wasm.js` wraps it.
 
 - **Handles:** `arc_create(model, modelLen, ramKB, cmosReset, rom, romLen)` returns
   a positive handle; `arc_release(h)`. Unknown handles give error -1, never a trap.

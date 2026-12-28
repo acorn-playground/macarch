@@ -20,7 +20,7 @@
 # (Acorn's ROMs, disc images) goes in. (It's copied here rather than in the container: Ubuntu's tar opens files
 # with openat2, which Rosetta lacks.) Swift's build folder is kept in a Docker
 # volume for each architecture, macarch-linux-build-ARCH, so later builds are
-# quicker; `docker volume rm` them to start afresh. Each package is then
+# quicker (Cargo's goes in it too); `docker volume rm` them to start afresh. Each package is then
 # installed in a plain Ubuntu 26.04 container to check its dependencies.
 set -e
 cd "$(dirname "$0")/.."
@@ -63,7 +63,8 @@ for arch in $ARCHS; do
     docker build --quiet --platform "linux/$arch" -t "$IMAGE:$arch" Apps/LinuxArch/docker >/dev/null
     rm -f "$OUT/linuxarch_${VERSION}_$arch.deb"
     docker run --rm --platform "linux/$arch" \
-        -v "$SRC:/src" -v "macarch-linux-build-$arch:/src/.build" "$IMAGE:$arch" \
+        -v "$SRC:/src" -v "macarch-linux-build-$arch:/src/.build" \
+        -e CARGO_TARGET_DIR=/src/.build/cargo "$IMAGE:$arch" \
         sh -c "STAGE_ONLY=1 make deb"
     # dpkg-deb in a container native to this machine: under emulation, its tar
     # can't read the files (Rosetta lacks openat2).

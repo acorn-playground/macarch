@@ -8,11 +8,12 @@ app for it there), and follows LinuxBeeb's layout and conventions.
 ## You need
 
 A recent Linux with GTK 4.14+ and libadwaita 1.8+ (Ubuntu 26.04 has both),
-and swift.org's Swift 6.2+ toolchain (6.4.1 is what it's built with).
+swift.org's Swift 6.2+ toolchain (6.4.1 is what it's built with), and
+[Rust](https://rustup.rs) 1.88 or later for the core.
 
 ```sh
 sudo apt install libgtk-4-dev libadwaita-1-dev libsdl3-dev libepoxy-dev \
-    libwayland-dev zlib1g-dev libcurl4-openssl-dev \
+    libwayland-dev libcurl4-openssl-dev \
     libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
     gstreamer1.0-plugins-good gstreamer1.0-plugins-ugly gstreamer1.0-libav
 ```
@@ -23,12 +24,12 @@ x264 (plugins-ugly) or openh264, and AAC (libav); MOV (ProRes) needs libav.
 ## Build and run
 
 ```sh
-swift run linuxarch               # or: make run
+make run                          # scripts/build-core.sh, then swift run linuxarch
 make install-user                 # ~/.local: the app, its desktop entry, icons and file types
 sudo make install                 # /usr/local (PREFIX=… for elsewhere)
 make deb                          # .build/deb/linuxarch_VERSION_ARCH.deb
 make flatpak                      # needs flatpak-builder and Flathub's GNOME 50 SDK
-make test                         # the core's tests, then the agent tools'
+make test                         # the core's tests (Rust, then Swift), then the agent tools'
 ```
 
 The installed programs carry the Swift runtime (`--static-swift-stdlib`), so
@@ -128,23 +129,17 @@ change, as SwiftUI does.
 
 ## How the shared code changed for Linux
 
-Each change is a `#if canImport(…)` or `#if os(Linux)` guard, so macOS builds
+The core is Rust, and the same on both. In the Swift, each change is a `#if canImport(…)` or `#if os(Linux)` guard, so macOS builds
 as before:
 
 - `Package.swift`: on Linux, the Mac app's target and product are replaced by
   LinuxArch's (Sparkle stays declared, so `Package.resolved` is the same;
   `LINUXARCH_OFFLINE` leaves it out for offline builds).
-- `Packages/ArchimedesCore/Package.swift`: a `zlib` system library module on
-  Linux (macOS's SDK has one), so the core uses zlib rather than its WASI
-  fallback (snapshots and rewind stay compressed).
 - `Econet/Internet`: `import FoundationNetworking` where it's separate;
   `KeychainCredentialStore` only where there's Security, and a
   `FileCredentialStore` (a 0600 JSON file) for elsewhere.
 - `Econet/LockstepWorkers.swift`: performance cores from `sysctlbyname` only
   on Darwin.
-- `Media/ADFSStore.swift`: `HostFiles.openFD` rather than `Darwin.open`.
-- `Portable/HostFiles.swift`: `setModificationDate` (Linux's Foundation can't
-  set dates before 1970 that aren't whole seconds), used by disc export.
 - Tests: Linux bundles' resource paths, raw deflate without
   `NSData.compressed`, and test classes other tests instantiate get an
   initialiser swift-corelibs-xctest lacks.

@@ -1,18 +1,27 @@
 # MacArch
 
-A native macOS Acorn Archimedes emulator: the 300 and 400 series, the A540, the A3000, and the A5000, A3010, A3020 and A4000 (ARM2, ARM3 or ARM250; MEMC, IOC, VIDC; WD1772 or the 82C711's floppy controller; ST506 or IDE hard discs). The emulation core is written in Swift, the UI uses SwiftUI and Metal, and a headless CLI and MCP server share the same core.
+A native macOS Acorn Archimedes emulator: the 300 and 400 series, the A540, the A3000, and the A5000, A3010, A3020 and A4000 (ARM2, ARM3 or ARM250; MEMC, IOC, VIDC; WD1772 or the 82C711's floppy controller; ST506 or IDE hard discs). The emulation core is written in Rust, the UI in Swift with SwiftUI and Metal, and a headless CLI and MCP server share the same core.
 Current status: RISC OS 3.11 and 2.00 boot to the desktop, and ADFS floppies can be browsed. See `docs/progress.md`.
 
 ## You need
-macOS 26+ and Xcode 26+ (Swift 6.2 tools). MacArch comes with ArcLibre, a free RISC OS rebuilt from Acorn's public sources; for Acorn's own RISC OS 2 or 3, a ROM that you own: a single image, or a folder of chip files such as `IC24.ROM`…`IC27.ROM`. Put ROMs in `roms/`, which is git-ignored.
+macOS 26+, Xcode 26+ (Swift 6.2 tools) and [Rust](https://rustup.rs) 1.88 or later (for a universal build, `rustup target add aarch64-apple-darwin x86_64-apple-darwin`). MacArch comes with ArcLibre, a free RISC OS rebuilt from Acorn's public sources; for Acorn's own RISC OS 2 or 3, a ROM that you own: a single image, or a folder of chip files such as `IC24.ROM`…`IC27.ROM`. Put ROMs in `roms/`, which is git-ignored.
 
 ## Run the app
 ```sh
 tests/scripts/build-app.sh && open build/MacArch.app
 ```
+That builds the core first. For `swift build` or `swift test` on their own, run `scripts/build-core.sh` before the first and again after changing any Rust (`PROFILE=quick scripts/build-core.sh` takes seconds): it makes `build/lib/libarc.a`, which the Swift packages link.
+
+## How it's put together
+- `core/` is the emulator, in Rust: the processors, MEMC, IOC, VIDC, the disc controllers, Econet, save states, rewind and the debuggers. It has no user interface, clock or threads.
+- `media/` is the file formats and tools: disc images, ADFS, ROM recognition, the ARM assembler and disassembler, BASIC, the Classics' launcher.
+- `ffi/` is their C API (`ffi/include/arc.h`), and `wasm/` the WebAssembly module.
+- `Packages/ArchimedesCore` is that API as Swift. The apps, `macarch-cli` and `macarch-mcp` use it. Internet Econet rooms and the threads networks run on are Swift too.
+
+Save states go both ways between this and versions of MacArch whose core was Swift.
 
 ### On Linux
-The same package builds **LinuxArch** on Linux: the same emulation, CLI and MCP server, with a GTK4 and libadwaita app (Ubuntu 26.04 or similar). `swift run linuxarch` runs it; `make install-user` installs it with its desktop entry, icon and file types; `make deb` and `make flatpak` package it. See `Apps/LinuxArch/README.md` for what it needs, how it maps to the Mac app, and how it differs.
+The same package builds **LinuxArch** on Linux: the same emulation, CLI and MCP server, with a GTK4 and libadwaita app (Ubuntu 26.04 or similar). `make run` runs it; `make install-user` installs it with its desktop entry, icon and file types; `make deb` and `make flatpak` package it. See `Apps/LinuxArch/README.md` for what it needs, how it maps to the Mac app, and how it differs.
 
 MacArch can't include Acorn's RISC OS, but it comes with [ArcLibre](https://github.com/acorn-playground/ArcLibre), a free ROM restored from Acorn's publicly released RISC OS 3.60 sources (Apache License 2.0), aiming at RISC OS 3.11 compatibility, in both its forms: the 2 MB ROM, for any model, and the 4 MB one, with DOSFS, Alarm and printing built in, for the A5000, A3010, A3020 and A4000 (the earlier machines' sockets take at most 2 MB). Both are in the ROM list from the first launch (named with their sizes there), and ArcLibre is the default until you add one of Acorn's, so a new window switches straight on into its desktop; changing model swaps one for the other where the ROM in use can't drive the new model. File ▸ Insert ArcLibre Extras Disc puts in the 2 MB ROM's extras disc (DOSFS, !Alarm and !Printers), a copy MacArch keeps in its own folder. The tests start its desktop on an A3000, an A440/1, an ARM3 A310 and an A5000 with the 2 MB ROM, and on an A5000 and an A3010 with the 4 MB one. Archimedes Classics still want Acorn's RISC OS. Take a ROM off the list and it stays off. `Apps/MacArch/Resources/ArcLibre` holds the ROMs and disc with their licences and provenance; `scripts/update-arclibre.sh VERSION` refreshes them from an ArcLibre release. The first window is a welcome screen: drop ROMs on it (a ROM image, the chip files of a set such as IC24–IC27, a folder of them, or a ZIP archive of any of these) or choose them, pick a model, and Switch On. MacArch works out what each file is: it finds the layout (one image, consecutive slices, or byte- or halfword-wide chips in any order), checks the reset vector, reads the version string (which only comes out readable in the right chip order) and the size that version shipped as (or bigger: the sockets are wired for 4 MB, so a 4 MB image, four 1 MB chips or two 2 MB ones holding RISC OS with more after it are taken too), and marks images whose SHA-256 is a known good dump. Files that aren't usable are listed with the reason (one chip of a set on its own, a part of a larger ROM, the wrong size). ROMs found are copied, as single images, into `~/Library/Application Support/MacArch/ROMs`, so the originals can be moved or deleted. Later, MacArch ▸ ROMs… (⌥⇧⌘R), Machine ▸ ROM ▸ Add ROMs… or Settings open the same drop zone and the ROM list; dropping ROMs on a running machine's window adds them too.
 
@@ -102,12 +111,14 @@ Updates come through Sparkle, as in MacBeeb: MacArch ▸ Check for Updates…, p
 ## Tests and headless runs
 Release test builds need `-Xswiftc -enable-testing`: SwiftPM's newer build system (Xcode 27) leaves it out, and a clean build then fails with "unable to resolve Swift module dependency".
 ```sh
+cargo test --workspace                             # the core's own tests
+scripts/build-core.sh                              # before the Swift ones, which run on it
 (cd Packages/ArchimedesCore && swift test)        # no ROM needed; the ROM smoke test is skipped if roms/riscos3_11 is absent
 swift test -c release -Xswiftc -enable-testing     # the debug adapter (needs roms/riscos3_11 for the end-to-end test)
 node vscode-macarch/test/smoke.js 3200 "$PWD/Examples/hello-arm/hello.s" 19   # against the running app, from a clone of the extension
 (cd Packages/ArchimedesCore && MACARCH_GAME_TESTS=1 swift test -c release -Xswiftc -enable-testing --filter GameSmokeTests)   # the four games; reports in tests/reports/games
 (cd Packages/ArchimedesCore && MACARCH_GAME_TESTS=1 swift test -c release -Xswiftc -enable-testing --filter CollectionSmokeTests)   # the wider collection
-swift build -c release
+scripts/build-core.sh && swift build -c release
 .build/release/macarch-cli run --rom roms/riscos3_11 --cmos-reset --seconds 25 --screenshot out.png --diagnostics
 .build/release/macarch-cli disk-inspect discimages/adfs_Repton_3.adf
 ```
@@ -190,7 +201,7 @@ The same `ArchimedesCore` also builds for WebAssembly and runs in a web page
 (a Web Worker, canvas, sound, keyboard and pointer-locked mouse):
 
 ```sh
-scripts/build-wasm.sh                                  # needs the swift.org 6.4.1 toolchain + WASM SDK
+scripts/build-wasm.sh                                  # needs Rust's target: rustup target add wasm32-wasip1
 scripts/bundle-web.sh <rom> zarch <Zarch.adf>          # optional: bundle a ROM and a Classic, locally
 node web/serve.mjs                                     # http://localhost:8080/
 ```
@@ -198,7 +209,7 @@ node web/serve.mjs                                     # http://localhost:8080/
 See [docs/wasm.md](docs/wasm.md) for the design, ABI, tests and measurements.
 
 ## Licensing
-MacArch is free software under the GNU General Public License, version 3 (see `LICENSE`). The Swift code is original. See `docs/reference-audit.md` for how the reference emulators were used. ROMs and disc images are not distributed.
+MacArch is free software under the GNU General Public License, version 3 (see `LICENSE`). The Rust and Swift code is original. The Rust crates the core uses are listed with their licences in `Licences/Rust crates.txt`, which `scripts/licences.sh` writes. See `docs/reference-audit.md` for how the reference emulators were used. ROMs and disc images are not distributed.
 
 ### Import and export a machine configuration
 
