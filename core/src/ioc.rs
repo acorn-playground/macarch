@@ -250,9 +250,7 @@ impl Board {
     }
 
     pub fn set_irq_a(&mut self, bits: u8) {
-        if let Some(t) = &mut self.ioc_trace {
-            t.push(format!("IRQA set {bits:02X}"));
-        }
+        self.trace_ioc(|_| format!("IRQA set {bits:02X}"));
         self.ioc.set_irq_a(bits);
     }
 
@@ -348,9 +346,7 @@ impl Board {
                 let t = &mut ioc.timers[timer];
                 t.period_latch = t.latch;
                 t.load_tick = now;
-                if let Some(trace) = &mut self.ioc_trace {
-                    trace.push(format!("timer {timer} GO latch={}", t.latch));
-                }
+                self.trace_ioc(|ioc| format!("timer {timer} GO latch={}", ioc.timers[timer].latch));
                 if timer < 2 {
                     self.schedule_timer(timer);
                 }

@@ -8,8 +8,15 @@ pub struct AudioQueue {
     /// Whether anyone is listening: nothing is kept otherwise.
     pub enabled: bool,
     pub samples: Vec<[f32; 2]>,
-    /// Each run's rate and length.
-    pub runs: Vec<(f64, usize)>,
+    pub runs: Vec<Samples>,
+}
+
+/// How many samples at which rate.
+#[derive(Clone, Copy, Debug)]
+#[repr(C)]
+pub struct Samples {
+    pub rate: f64,
+    pub count: usize,
 }
 
 impl AudioQueue {
@@ -17,8 +24,8 @@ impl AudioQueue {
     pub fn push(&mut self, left: f32, right: f32, rate: f64) {
         self.samples.push([left, right]);
         match self.runs.last_mut() {
-            Some(run) if run.0 == rate => run.1 += 1,
-            _ => self.runs.push((rate, 1)),
+            Some(run) if run.rate == rate => run.count += 1,
+            _ => self.runs.push(Samples { rate, count: 1 }),
         }
     }
 
@@ -30,7 +37,7 @@ impl AudioQueue {
     /// Hands every sample over, resampled.
     pub fn drain(&mut self, resampler: &mut BoxResampler, mut emit: impl FnMut(f32, f32)) {
         let mut samples = self.samples.iter();
-        for &(rate, count) in &self.runs {
+        for &Samples { rate, count } in &self.runs {
             for &[left, right] in samples.by_ref().take(count) {
                 resampler.push(left, right, rate, &mut emit);
             }

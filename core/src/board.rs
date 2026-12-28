@@ -2,6 +2,7 @@
 //! controller, the device log and the floppy drives' noises. Devices are
 //! handed the board when they're run, rather than keeping hold of it.
 
+use crate::arm::PC_MASK;
 use crate::ioc::Ioc;
 use crate::noise::{DriveEvent, DriveNoises};
 use crate::ring::RingBuffer;
@@ -14,8 +15,9 @@ pub struct Board {
     pub noises: DriveNoises,
     /// The instruction being executed, for the devices' traces.
     pub pc: u32,
-    /// IOC timer and interrupt events, when they're being recorded.
-    pub ioc_trace: Option<Vec<String>>,
+    /// IOC timer and interrupt events and the CPU's PC then, when they're
+    /// being recorded: VIDC's register log takes them.
+    pub ioc_trace: Option<Vec<(u32, String)>>,
 }
 
 impl Default for Board {
@@ -48,6 +50,13 @@ impl Board {
 
     pub fn after(&mut self, slot: Slot, delay: u64) {
         self.sched.schedule_after(slot, delay);
+    }
+
+    /// Records something the IOC did, when that's wanted.
+    pub(crate) fn trace_ioc(&mut self, event: impl FnOnce(&Ioc) -> String) {
+        if let Some(trace) = &mut self.ioc_trace {
+            trace.push((self.pc.wrapping_add(4) & PC_MASK, event(&self.ioc)));
+        }
     }
 
     /// A drive's motor or head has moved.

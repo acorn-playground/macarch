@@ -402,7 +402,7 @@ impl Debugger {
     }
 
     /// Watches the CPU and VIDC only when needed.
-    pub(crate) fn update_hooks(&mut self, memc: &Memc) {
+    pub fn update_hooks(&mut self, memc: &Memc) {
         self.basic_hooks = self.basic.hooks(memc).unwrap_or((NOWHERE, NOWHERE));
         let set = |kind| self.breakpoints.iter().any(|b| b.enabled && b.kind.meets(kind));
         self.execute_kinds = set(Kind::EXECUTE);

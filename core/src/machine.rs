@@ -77,6 +77,8 @@ pub enum StopReason {
 
 /// A run in progress: `Machine::advance` takes it from one completed frame
 /// to the next.
+#[derive(Clone, Copy)]
+#[repr(C)]
 pub struct Run {
     target: u64,
     instructions_left: u64,

@@ -217,6 +217,7 @@ impl Vidc {
     pub fn write_register(&mut self, v: u32, memc: &mut Memc, board: &mut Board) {
         let reg = (v >> 24) & 0xFC;
         let data = v & 0x00FF_FFFF;
+        self.log_ioc_events(board);
         if let Some(log) = &mut self.register_log {
             log.append(format!("frame {} line {} reg {reg:02X} = {data:06X}", self.frame_count, self.raster));
         }
@@ -353,8 +354,19 @@ impl Vidc {
 
     // MARK: Line generation
 
+    /// Puts what the IOC's done since in the register log, when both are
+    /// being recorded.
+    pub fn log_ioc_events(&mut self, board: &mut Board) {
+        if let (Some(trace), Some(log)) = (&mut board.ioc_trace, &mut self.register_log) {
+            for (pc, event) in trace.drain(..) {
+                log.append(format!("frame {} line {} pc {pc:08X} {event}", self.frame_count, self.raster));
+            }
+        }
+    }
+
     /// The next raster line. Returns whether it completed the frame.
     pub fn line_event(&mut self, memc: &mut Memc, board: &mut Board) -> bool {
+        self.log_ioc_events(board);
         let mut total = self.v_cycle();
         if self.v.cycle == 0 || total < 8 {
             total = 313;

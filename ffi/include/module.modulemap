@@ -1,0 +1,5 @@
+module CArc {
+    header "arc.h"
+    link "arc"
+    export *
+}

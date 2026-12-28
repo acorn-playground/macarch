@@ -55,6 +55,11 @@ impl DriveSounds {
         complete.then_some(DriveSounds { rate, samples })
     }
 
+    /// One for each `Sound`, in order.
+    pub fn samples(&self) -> &[Vec<f32>] {
+        &self.samples
+    }
+
     fn sample(&self, sound: Sound) -> &[f32] {
         &self.samples[sound as usize]
     }
