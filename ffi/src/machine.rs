@@ -511,6 +511,11 @@ fn machine_call(m: &mut Machine, name: &str, args: Args) -> Answer {
 
         // Reports
         "status" => answer(m.status()),
+        "timerLatches" => answer(m.bus.board.ioc.timers.each_ref().map(|t| t.latch)),
+        "floppyController" => {
+            let fdc = &m.bus.fdc;
+            answer((fdc.status, fdc.command.name(), fdc.command_count))
+        }
         "floppyStatus" => answer(m.floppy_status()),
         "registerDump" => {
             let (banked,): (bool,) = args.get()?;
