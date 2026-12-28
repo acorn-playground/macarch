@@ -48,11 +48,7 @@ fn find(name: &str, same: fn(&str, &str) -> bool) -> Option<u32> {
     };
     let plain = name.get(1..).filter(|_| same(&name[..1], "X"));
     all().find_map(|(prefix, n, number)| {
-        if is(name, prefix, n) {
-            Some(number)
-        } else {
-            plain.filter(|p| is(p, prefix, n)).map(|_| number | X)
-        }
+        if is(name, prefix, n) { Some(number) } else { plain.filter(|p| is(p, prefix, n)).map(|_| number | X) }
     })
 }
 

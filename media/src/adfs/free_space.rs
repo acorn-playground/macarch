@@ -50,8 +50,10 @@ pub(crate) fn merged(mut areas: Vec<Area>) -> Vec<Area> {
 /// Takes `need` units at `start` out of area `i`.
 pub(crate) fn take(areas: &mut Vec<Area>, i: usize, start: i64, need: i64) {
     let a = areas[i];
-    let pieces =
-        [Area { start: a.start, length: start - a.start }, Area { start: start + need, length: a.end() - start - need }];
+    let pieces = [
+        Area { start: a.start, length: start - a.start },
+        Area { start: start + need, length: a.end() - start - need },
+    ];
     areas.splice(i..=i, pieces.into_iter().filter(|p| p.length > 0));
 }
 

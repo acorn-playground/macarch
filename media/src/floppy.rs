@@ -22,7 +22,14 @@ pub struct DiscGeometry {
 
 impl DiscGeometry {
     fn adfs(sides: usize, tracks: usize, sectors_per_track: usize, sector_size: usize, name: &str) -> Self {
-        DiscGeometry { sides, tracks, sectors_per_track, sector_size, first_sector_id: 0, format_name: name.to_string() }
+        DiscGeometry {
+            sides,
+            tracks,
+            sectors_per_track,
+            sector_size,
+            first_sector_id: 0,
+            format_name: name.to_string(),
+        }
     }
 
     /// The nominal shape of a track-level image: an 800K disc's.

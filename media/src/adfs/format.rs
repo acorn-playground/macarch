@@ -134,7 +134,7 @@ pub(crate) fn park_address(g: HardDiscGeometry) -> i64 {
 
 /// FileCore's check byte for a map half or boot block: an 8-bit add
 /// with carry over every byte but the last, from the top down.
-pub(crate) fn checksum(d: &[u8]) -> u8 {
+pub fn checksum(d: &[u8]) -> u8 {
     let (mut sum, mut carry) = (0u32, 0);
     for &b in d[..d.len() - 1].iter().rev() {
         let t = sum + b as u32 + carry;
@@ -148,7 +148,7 @@ pub(crate) fn checksum(d: &[u8]) -> u8 {
 /// the tail (after its first byte, before the closing name), accumulated
 /// with a 13-bit rotate, then folded to a byte. A 2048-byte directory's
 /// tail is its last 41 bytes; an old 1280-byte one's (L format) its last 53.
-pub(crate) fn directory_check_byte(dir: &[u8]) -> u8 {
+pub fn directory_check_byte(dir: &[u8]) -> u8 {
     let tail = tail(dir.len());
     let mut acc = 0u32;
     let mut step = |v: u32| acc = v ^ acc.rotate_right(13);

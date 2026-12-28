@@ -45,8 +45,7 @@ impl OldMap {
         if !free_space::checks(&map) {
             return Err(damaged("the free space map's check bytes are wrong").into());
         }
-        let mut free =
-            free_space::parse(&map).ok_or_else(|| damaged("the free space map's length is wrong"))?;
+        let mut free = free_space::parse(&map).ok_or_else(|| damaged("the free space map's length is wrong"))?;
         let sectors = le24(&map, 0x0FC) as i64;
         let disc_size = if sectors > 0 { (sectors * 256).min(size) } else { size };
         // Empty entries (Repton 3 has one, at the disc's end) are dropped.

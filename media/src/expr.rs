@@ -184,8 +184,17 @@ fn lex(s: &str) -> R<Vec<Token>> {
 
 // MARK: Parsing
 
-const LEVELS: [&[&str]; 9] =
-    [&["||"], &["&&"], &["==", "!=", "<", ">", "<=", ">="], &["|"], &["^"], &["&"], &["<<", ">>"], &["+", "-"], &["*", "/", "%"]];
+const LEVELS: [&[&str]; 9] = [
+    &["||"],
+    &["&&"],
+    &["==", "!=", "<", ">", "<=", ">="],
+    &["|"],
+    &["^"],
+    &["&"],
+    &["<<", ">>"],
+    &["+", "-"],
+    &["*", "/", "%"],
+];
 
 /// How deep brackets and unary operators may nest.
 const DEEPEST: usize = 100;
@@ -295,8 +304,20 @@ fn eval(n: &Node, c: &mut dyn Context) -> R<i64> {
                 "|" => a | b,
                 "^" => a ^ b,
                 "&" => a & b,
-                "<<" => if (0..=62).contains(&b) { a << b } else { 0 },
-                ">>" => if (0..=62).contains(&b) { a >> b } else { 0 },
+                "<<" => {
+                    if (0..=62).contains(&b) {
+                        a << b
+                    } else {
+                        0
+                    }
+                }
+                ">>" => {
+                    if (0..=62).contains(&b) {
+                        a >> b
+                    } else {
+                        0
+                    }
+                }
                 "+" => a.wrapping_add(b),
                 "-" => a.wrapping_sub(b),
                 "*" => a.wrapping_mul(b),

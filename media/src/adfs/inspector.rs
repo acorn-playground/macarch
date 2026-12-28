@@ -134,9 +134,7 @@ fn read_root(d: &[u8], report: &mut Report) {
         let at = if is_nick(0x401) { 0x400 } else { 0x800 };
         let entries = d[at + 5..].chunks_exact(26).take(77).take_while(|e| e[0] != 0);
         report.root = entries.map(|e| entry(e, le24(e, 22), e[25] & 0x08 != 0)).collect();
-        report
-            .warnings
-            .push("E-format fragment addresses are not resolved; listing root names only".to_string());
+        report.warnings.push("E-format fragment addresses are not resolved; listing root names only".to_string());
     } else {
         report.warnings.push("no recognisable ADFS root directory".to_string());
     }
@@ -177,8 +175,7 @@ fn non_standard_tracks(image: &FloppyImage) -> Vec<String> {
 
 /// A name in a field of `n` bytes, without its top bits.
 pub(crate) fn string(d: &[u8], o: usize, n: usize) -> String {
-    let s: String =
-        d.iter().skip(o).take(n).map(|c| c & 0x7F).take_while(|&c| c >= 0x20).map(|c| c as char).collect();
+    let s: String = d.iter().skip(o).take(n).map(|c| c & 0x7F).take_while(|&c| c >= 0x20).map(|c| c as char).collect();
     text::trim(&s).to_string()
 }
 
@@ -196,7 +193,13 @@ fn entry(e: &[u8], disc_address: u32, is_directory: bool) -> ReportEntry {
     }
 }
 
-fn read_old_directory(d: &[u8], base: usize, size: usize, depth: usize, warnings: &mut Vec<String>) -> Vec<ReportEntry> {
+fn read_old_directory(
+    d: &[u8],
+    base: usize,
+    size: usize,
+    depth: usize,
+    warnings: &mut Vec<String>,
+) -> Vec<ReportEntry> {
     let Some(bytes) = d.get(base..base.saturating_add(size)) else {
         warnings.push(format!("directory at {base} beyond image"));
         return vec![];

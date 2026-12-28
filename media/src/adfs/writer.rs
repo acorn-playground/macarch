@@ -237,8 +237,7 @@ impl Drive {
         if !free_space::checks(&map) {
             return Err(damaged("the free space map's check bytes are wrong").into());
         }
-        let mut free =
-            free_space::parse(&map).ok_or_else(|| damaged("the free space map's length is wrong"))?;
+        let mut free = free_space::parse(&map).ok_or_else(|| damaged("the free space map's length is wrong"))?;
         if free.iter().any(|a| a.length <= 0 || a.end() * 256 > size) {
             return Err(damaged("a free area lies beyond the drive").into());
         }
@@ -255,8 +254,12 @@ impl Drive {
             data: vec![],
             moves: vec![],
             end: if sectors > 0 { size.min(sectors * 256) } else { size },
-            geometry: HardDiscGeometry::infer(size, Some(&boot), sector_size)
-                .unwrap_or(HardDiscGeometry::new(1, 1, size / sector_size, sector_size)),
+            geometry: HardDiscGeometry::infer(size, Some(&boot), sector_size).unwrap_or(HardDiscGeometry::new(
+                1,
+                1,
+                size / sector_size,
+                sector_size,
+            )),
             map,
             boot,
             file,
@@ -411,10 +414,9 @@ impl Drive {
         for o in &objects {
             if o.address < previous_end || o.address + o.size > self.end {
                 let path = self.at(if o.is_directory { o.address } else { o.owner }).path.clone();
-                return Err(WriteError::Damaged(format!(
-                    "{path} overlaps another object or lies beyond the drive"
-                ))
-                .into());
+                return Err(
+                    WriteError::Damaged(format!("{path} overlaps another object or lies beyond the drive")).into()
+                );
             }
             previous_end = o.address + o.size;
             if o.address != cursor {

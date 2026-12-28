@@ -15,18 +15,20 @@ mod store;
 mod volume;
 mod writer;
 
-pub use builder::{Item, build, create, host_item, items_from, items_from_folder, items_from_zip, items_from_zip_or_disc};
+pub use builder::{
+    Item, build, create, host_item, items_from, items_from_folder, items_from_zip, items_from_zip_or_disc,
+};
 pub use directory::Entry;
 pub use disc_reader::{Contents, read_disc, read_disc_file};
 pub use floppy_format::{FloppyFormat, blank_floppy};
-pub use format::{create_formatted_image, is_valid_name, layout, with_system};
+pub use format::{checksum, create_formatted_image, directory_check_byte, is_valid_name, layout, with_system};
 pub use host_files::{
     HostFile, NameParts, export, file_type_by_extension, file_type_name, file_type_named, file_types, mac_name,
     risc_os_name,
 };
 pub use inspector::{Report, ReportEntry, inspect, inspect_file};
 pub use store::{Block, BufferedStore, Change, FileStore, FloppyAccess, FloppyStore, MemoryStore, Store};
-pub use volume::{Edit, SetInfo, Volume, edit, is_valid_disc_name, name_key};
+pub use volume::{Edit, Extent, SetInfo, Volume, edit, is_valid_disc_name, name_key};
 pub use writer::{DriveContents, Summary, Usage, add, contents, copy, plan, resize, usage};
 
 /// Little-endian numbers in a disc's structures.

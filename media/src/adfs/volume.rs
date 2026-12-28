@@ -22,7 +22,7 @@ use std::ops::Range;
 
 /// Part of an object on the disc, in bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Extent {
+pub struct Extent {
     pub start: i64,
     pub count: i64,
 }
@@ -190,6 +190,11 @@ impl<S: Store> Volume<S> {
         self.map.free_areas()
     }
 
+    /// Where a file or directory at `address` (an `Entry`'s) is on the disc.
+    pub fn extents(&self, address: u32, length: i64) -> Result<Vec<Extent>> {
+        self.map.extents(address, length)
+    }
+
     pub fn disc_name(&self) -> String {
         self.map.disc_name().iter().take_while(|&&c| c > 0x20 && c != 0x7F).map(|&c| c as char).collect()
     }
@@ -268,7 +273,15 @@ impl<S: Store> Volume<S> {
     }
 
     /// Saves a file, replacing an unlocked file of the same name.
-    pub fn save(&mut self, data: &[u8], name: &str, path: &[String], load: u32, exec: u32, attributes: u8) -> Result<()> {
+    pub fn save(
+        &mut self,
+        data: &[u8],
+        name: &str,
+        path: &[String],
+        load: u32,
+        exec: u32,
+        attributes: u8,
+    ) -> Result<()> {
         let at = self.resolve(path)?.address;
         let raw = self.valid_name(name)?;
         let d = self.at(at);

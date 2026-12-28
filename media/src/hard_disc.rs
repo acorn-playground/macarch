@@ -123,7 +123,8 @@ impl HardDiscImage {
     pub fn create(path: &str, geometry: HardDiscGeometry) -> Result<HardDiscImage> {
         let cannot = || HardDiscError::Create(path.to_string());
         let size = u64::try_from(geometry.byte_count()).map_err(|_| cannot())?;
-        let file = OpenOptions::new().read(true).write(true).create(true).truncate(true).open(path).map_err(|_| cannot())?;
+        let file =
+            OpenOptions::new().read(true).write(true).create(true).truncate(true).open(path).map_err(|_| cannot())?;
         file.set_len(size).map_err(|_| cannot())?;
         Ok(Self::new(path, geometry, file))
     }

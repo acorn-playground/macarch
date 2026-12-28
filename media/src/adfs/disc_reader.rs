@@ -124,9 +124,8 @@ impl<'a> NewMap<'a> {
         const RECORD_BITS: i64 = 480;
         let sector_bits = sector_size * 8;
         let zone_bits = sector_bits - le16(r, 10);
-        let bit = |z: i64, b: i64| {
-            d.get((z * sector_size + b / 8) as usize).is_some_and(|byte| byte >> (b % 8) & 1 != 0)
-        };
+        let bit =
+            |z: i64, b: i64| d.get((z * sector_size + b / 8) as usize).is_some_and(|byte| byte >> (b % 8) & 1 != 0);
         let bits = |z: i64, b: i64| (0..id_length).fold(0, |v, i| v | (bit(z, b + i) as i64) << i);
         let mut fragments = vec![];
         for z in 0..zones {

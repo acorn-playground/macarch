@@ -138,16 +138,32 @@ pub enum Body {
     Hello(Hello),
     Welcome(Welcome),
     /// The worker's station.
-    Ready { station: u8 },
+    Ready {
+        station: u8,
+    },
     Assign(Assign),
     Result(TileResult),
     Ack(Ack),
-    Complete { tiles: u16 },
-    Discover { nonce: u32 },
-    Start { nonce: u32, coordinator: u8 },
-    Stop { nonce: u32 },
+    Complete {
+        tiles: u16,
+    },
+    Discover {
+        nonce: u32,
+    },
+    Start {
+        nonce: u32,
+        coordinator: u8,
+    },
+    Stop {
+        nonce: u32,
+    },
     /// state 2 = running, 3 = stopping; coordinator 0 = none yet.
-    Status { nonce: u32, state: u8, worker_version: u8, coordinator: u8 },
+    Status {
+        nonce: u32,
+        state: u8,
+        worker_version: u8,
+        coordinator: u8,
+    },
 }
 
 /// A message type's name.
@@ -217,12 +233,7 @@ impl Body {
         }
         let mut r = Reader(p);
         Ok(match kind {
-            1 => Body::Hello(Hello {
-                role: r.u8(),
-                reserved: r.u8(),
-                numeric_formats: r.u8(),
-                worker_version: r.u8(),
-            }),
+            1 => Body::Hello(Hello { role: r.u8(), reserved: r.u8(), numeric_formats: r.u8(), worker_version: r.u8() }),
             2 => Body::Welcome(Welcome {
                 width: r.u16(),
                 height: r.u16(),

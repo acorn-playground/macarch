@@ -145,7 +145,11 @@ pub fn parent(path: &str) -> &str {
     let t = path.trim_end_matches('/');
     match t.rfind('/') {
         None => {
-            if t.is_empty() && !path.is_empty() { "/" } else { "" }
+            if t.is_empty() && !path.is_empty() {
+                "/"
+            } else {
+                ""
+            }
         }
         Some(i) => {
             let p = t[..i].trim_end_matches('/');

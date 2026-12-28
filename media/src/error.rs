@@ -102,7 +102,9 @@ impl fmt::Display for AdfsError {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         use AdfsError::*;
         match self {
-            NotADFS => f.write_str("The disc isn't an ADFS disc this can read (D, E or F format, or an ADFS hard disc)."),
+            NotADFS => {
+                f.write_str("The disc isn't an ADFS disc this can read (D, E or F format, or an ADFS hard disc).")
+            }
             Unsupported(s) => write!(f, "{s} can't be changed here yet."),
             Damaged(s) => write!(f, "The disc looks damaged: {s}."),
             Unreadable(s) => write!(f, "Part of the disc can't be read: {s}."),
@@ -115,9 +117,16 @@ impl fmt::Display for AdfsError {
             Locked(s) => write!(f, "\u{201C}{s}\u{201D} is locked."),
             NotFound(s) => write!(f, "There's no \u{201C}{s}\u{201D} on the disc."),
             NotEmpty(s) => write!(f, "The directory \u{201C}{s}\u{201D} isn't empty."),
-            DirectoryFull(s) => write!(f, "The directory \u{201C}{s}\u{201D} is full: a directory holds at most 77 entries."),
+            DirectoryFull(s) => {
+                write!(f, "The directory \u{201C}{s}\u{201D} is full: a directory holds at most 77 entries.")
+            }
             DiscFull { needed, free } => {
-                write!(f, "There isn't room on the disc: that needs {}, and {} is free.", Self::kb(*needed), Self::kb(*free))
+                write!(
+                    f,
+                    "There isn't room on the disc: that needs {}, and {} is free.",
+                    Self::kb(*needed),
+                    Self::kb(*free)
+                )
             }
             MapFull => f.write_str(
                 "The disc's free space is too broken up to record. Compact it in RISC OS (*Compact), then try again.",
@@ -202,8 +211,16 @@ pub enum WriteError {
     Damaged(String),
     MapFull,
     #[serde(rename_all = "camelCase")]
-    NoRoom { path: String, needed: i64, largest_free: i64, total_free: i64 },
-    TooSmall { needed: i64, compacted: i64 },
+    NoRoom {
+        path: String,
+        needed: i64,
+        largest_free: i64,
+        total_free: i64,
+    },
+    TooSmall {
+        needed: i64,
+        compacted: i64,
+    },
     WrongSectorSize,
 }
 
@@ -291,15 +308,21 @@ impl fmt::Display for RomError {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum BasicError {
-    BadLineNumber { line: i64 },
+    BadLineNumber {
+        line: i64,
+    },
     #[serde(rename_all = "camelCase")]
-    LineTooLong { line_number: i64 },
+    LineTooLong {
+        line_number: i64,
+    },
 }
 
 impl fmt::Display for BasicError {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
-            BasicError::BadLineNumber { line } => write!(f, "Line {line} of the text has a line number BASIC can’t use."),
+            BasicError::BadLineNumber { line } => {
+                write!(f, "Line {line} of the text has a line number BASIC can’t use.")
+            }
             BasicError::LineTooLong { line_number } => write!(f, "Line {line_number} is too long for BASIC."),
         }
     }

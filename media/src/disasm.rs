@@ -5,9 +5,8 @@ use crate::symbols::SymbolTable;
 
 const CONDITIONS: [&str; 16] =
     ["EQ", "NE", "CS", "CC", "MI", "PL", "VS", "VC", "HI", "LS", "GE", "LT", "GT", "LE", "", "NV"];
-const DATA_OPS: [&str; 16] = [
-    "AND", "EOR", "SUB", "RSB", "ADD", "ADC", "SBC", "RSC", "TST", "TEQ", "CMP", "CMN", "ORR", "MOV", "BIC", "MVN",
-];
+const DATA_OPS: [&str; 16] =
+    ["AND", "EOR", "SUB", "RSB", "ADD", "ADC", "SBC", "RSC", "TST", "TEQ", "CMP", "CMN", "ORR", "MOV", "BIC", "MVN"];
 const SHIFTS: [&str; 4] = ["LSL", "LSR", "ASR", "ROR"];
 
 /// The register in the four bits from `at`.
@@ -88,11 +87,8 @@ pub fn disassemble(i: u32, address: u32) -> String {
             if group == 0 && i & 0x90 == 0x90 {
                 return format!("UND{c} &{i:X} ; (halfword: undefined)");
             }
-            let operand2 = if bit(25) {
-                format!("#{}", number((i & 0xFF).rotate_right(i >> 7 & 0x1E)))
-            } else {
-                shift_operand(i)
-            };
+            let operand2 =
+                if bit(25) { format!("#{}", number((i & 0xFF).rotate_right(i >> 7 & 0x1E))) } else { shift_operand(i) };
             let (s, rd, rn) = (flag(20, "S"), reg(i, 12), reg(i, 16));
             let op = i >> 21 & 0xF;
             let name = DATA_OPS[op as usize];

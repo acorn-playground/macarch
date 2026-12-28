@@ -22,9 +22,8 @@ const CONDITIONS: [(&str, u32); 18] = [
 ];
 
 /// The data processing instructions, by their number.
-const DATA_OPS: [&str; 16] = [
-    "AND", "EOR", "SUB", "RSB", "ADD", "ADC", "SBC", "RSC", "TST", "TEQ", "CMP", "CMN", "ORR", "MOV", "BIC", "MVN",
-];
+const DATA_OPS: [&str; 16] =
+    ["AND", "EOR", "SUB", "RSB", "ADD", "ADC", "SBC", "RSC", "TST", "TEQ", "CMP", "CMN", "ORR", "MOV", "BIC", "MVN"];
 
 /// Longest first where one is a prefix of another (ADRL, ADR; BL, B).
 const BASES: [&str; 35] = [

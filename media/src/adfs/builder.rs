@@ -122,9 +122,13 @@ impl<'a> Node<'a> {
             sequence: 0,
         };
         match self.item {
-            Some(i) => {
-                RawEntry { load: i.load, exec: i.exec, length: i.data.len() as u32, attributes: i.attributes & 0x37, ..e }
-            }
+            Some(i) => RawEntry {
+                load: i.load,
+                exec: i.exec,
+                length: i.data.len() as u32,
+                attributes: i.attributes & 0x37,
+                ..e
+            },
             None => {
                 // A directory is dated by the newest file inside it.
                 let stamp = self.newest();
@@ -216,10 +220,10 @@ pub fn items_from_zip_or_disc(bytes: &[u8], path: &str) -> Result<Vec<Item>> {
     }
     match read_disc(bytes) {
         Ok(disc) => Ok(disc.items),
-        Err(_) => Err(MediaError::UnsupportedFormat(format!(
-            "{path} is not a folder, a ZIP archive or an ADFS floppy"
-        ))
-        .into()),
+        Err(_) => {
+            Err(MediaError::UnsupportedFormat(format!("{path} is not a folder, a ZIP archive or an ADFS floppy"))
+                .into())
+        }
     }
 }
 

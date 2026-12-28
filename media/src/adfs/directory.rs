@@ -137,9 +137,9 @@ impl Fault {
         match self {
             Fault::Big => AdfsError::Unsupported("Discs with big directories (E+ and F+ formats)".to_string()),
             Fault::NotOne => AdfsError::Damaged(format!("{path} isn't a valid directory")),
-            Fault::Check => AdfsError::Damaged(format!(
-                "{path}'s check byte is wrong (RISC OS would call it a broken directory)"
-            )),
+            Fault::Check => {
+                AdfsError::Damaged(format!("{path}'s check byte is wrong (RISC OS would call it a broken directory)"))
+            }
         }
     }
 }
@@ -188,7 +188,11 @@ impl Directory {
             .take_while(|e| e[0] != 0)
             .map(|e| {
                 let mut out = RawEntry {
-                    name: e[..10].iter().map(|&c| if is_old { c & 0x7F } else { c }).take_while(|&c| c > 0x20).collect(),
+                    name: e[..10]
+                        .iter()
+                        .map(|&c| if is_old { c & 0x7F } else { c })
+                        .take_while(|&c| c > 0x20)
+                        .collect(),
                     load: le32(e, 10),
                     exec: le32(e, 14),
                     length: le32(e, 18),

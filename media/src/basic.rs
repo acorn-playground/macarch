@@ -90,9 +90,7 @@ fn name(token: u8) -> Option<&'static str> {
     if token == 0xCC {
         return Some("ELSE");
     }
-    let is = |tokens: &[u8], flags: u8| {
-        tokens == [token] || (flags & PSEUDO != 0 && tokens[0] + 0x40 == token)
-    };
+    let is = |tokens: &[u8], flags: u8| tokens == [token] || (flags & PSEUDO != 0 && tokens[0] + 0x40 == token);
     KEYWORDS.iter().find(|(_, tokens, flags)| is(tokens, *flags)).map(|k| k.0)
 }
 
@@ -161,7 +159,7 @@ pub fn list_line(line: &[u8]) -> String {
             if let (0xC6..=0xC8, Some(&next)) = (byte, line.get(i)) {
                 word = extended_name(byte, next);
                 i += 1;
-            } else if byte < 0xC6 || byte > 0xC8 {
+            } else if !(0xC6..=0xC8).contains(&byte) {
                 word = name(byte);
             }
             match word {

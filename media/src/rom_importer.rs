@@ -312,7 +312,8 @@ fn recognise_chips(chips: &[&Entry]) -> Chips {
     };
     let reordered = || {
         orders.iter().find_map(|order| {
-            let data = Some(parts(order).concat()).filter(|d| looks_like_risc_os(d) && known(&sha256::hex(d)).is_some())?;
+            let data =
+                Some(parts(order).concat()).filter(|d| looks_like_risc_os(d) && known(&sha256::hex(d)).is_some())?;
             check(data, order, format!("{n} files, reordered to match a known dump"))
         })
     };
@@ -413,9 +414,9 @@ pub fn is_superseded_arc_libre(version: &str, size: usize, others: &[(String, us
     let is_big = |size: usize| size > 2 << 20;
     let release = arc_libre_release(version);
     version.starts_with("ArcLibre")
-        && others.iter().any(|(v, s)| {
-            v.starts_with("ArcLibre") && is_big(*s) == is_big(size) && release < arc_libre_release(v)
-        })
+        && others
+            .iter()
+            .any(|(v, s)| v.starts_with("ArcLibre") && is_big(*s) == is_big(size) && release < arc_libre_release(v))
 }
 
 /// Why a ROM can't drive a model ("Not for the A3000: …"), or None if it can.
@@ -471,8 +472,7 @@ pub fn installed_path(sha256: &str, directory: &str) -> Option<String> {
 pub fn arc_libre_replacement(path: &str, directory: &str) -> Option<String> {
     let missing = host::standardized(path);
     let folder = host::standardized(directory);
-    let is_arc_libre =
-        |name: &str| name.starts_with("ArcLibre ") && host::extension(name).eq_ignore_ascii_case("rom");
+    let is_arc_libre = |name: &str| name.starts_with("ArcLibre ") && host::extension(name).eq_ignore_ascii_case("rom");
     let name = host::last_component(&missing);
     if host::exists(&missing) || host::parent(&missing) != folder || !is_arc_libre(name) {
         return None;

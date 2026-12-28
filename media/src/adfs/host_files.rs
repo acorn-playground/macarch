@@ -133,14 +133,7 @@ impl HostFile {
             let children =
                 names.iter().filter_map(|n| HostFile::read(&host::join(path, n)).transpose()).collect::<Result<_>>()?;
             let (load, exec) = date::stamp(0xFFD, info.modified);
-            return Ok(Some(HostFile {
-                name: risc_os_name(name),
-                load,
-                exec,
-                attributes: 0x08,
-                data: None,
-                children,
-            }));
+            return Ok(Some(HostFile { name: risc_os_name(name), load, exec, attributes: 0x08, data: None, children }));
         }
         let data = fs::read(path)?;
         if let Some(inf) = Inf::beside(path) {
@@ -246,9 +239,9 @@ impl Inf {
             Some((stem, extension)) if !extension.is_empty() && stem.contains(|c| c != '.') => stem,
             _ => name,
         };
-        [name, stem].iter().find_map(|n| {
-            Inf::parse(&text::from_latin1(&host::contents(&host::join(folder, &format!("{n}.inf")))?))
-        })
+        [name, stem]
+            .iter()
+            .find_map(|n| Inf::parse(&text::from_latin1(&host::contents(&host::join(folder, &format!("{n}.inf")))?)))
     }
 
     fn parse(s: &str) -> Option<Inf> {

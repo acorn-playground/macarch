@@ -78,10 +78,17 @@ pub enum DecodeError {
     BadMagic,
     BadVersion(u8),
     /// 14 + the header's payload length isn't the frame's length.
-    LengthMismatch { declared: usize, received: usize },
+    LengthMismatch {
+        declared: usize,
+        received: usize,
+    },
     UnknownType(u8),
     /// The payload isn't the length its type needs.
-    WrongPayloadLength { name: String, expected: String, received: usize },
+    WrongPayloadLength {
+        name: String,
+        expected: String,
+        received: usize,
+    },
 }
 
 impl fmt::Display for DecodeError {

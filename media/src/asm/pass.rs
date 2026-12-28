@@ -5,9 +5,9 @@ use super::Diagnostic;
 use super::mnemonic::{Mnemonic, alternative, data_op, immediate, mnemonic, split_immediate, standard_register};
 use super::source::{Statement, is_name_character, quoted, split};
 use crate::expr::{Context, Expression};
+use crate::swi;
 use crate::symbols::SourceLocation;
 use crate::text::{self, trim};
-use crate::swi;
 use std::collections::{BTreeMap, HashMap};
 use std::ops::RangeInclusive;
 
@@ -471,9 +471,7 @@ impl Pass {
                 let (crn, crm) = (coprocessor_register(&ops[3])?, coprocessor_register(&ops[4])?);
                 let op2 = if let Some(o) = ops.get(5) { self.field(o, 7, "op2")? } else { 0 };
                 let load = if m.base == "MRC" { 0x0010_0000 } else { 0 };
-                self.emit(
-                    cond | 0x0E00_0010 | op1 << 21 | load | crn << 16 | rd << 12 | cp << 8 | op2 << 5 | crm,
-                );
+                self.emit(cond | 0x0E00_0010 | op1 << 21 | load | crn << 16 | rd << 12 | cp << 8 | op2 << 5 | crm);
             }
             "CDP" => {
                 expect(ops, 5..=6, "p, op1, CRd, CRn, CRm[, op2]")?;
@@ -622,11 +620,7 @@ impl Pass {
         let byte = m.flags.contains('B');
         let translate = m.flags.contains('T');
         let cond = m.condition << 28;
-        let base = cond
-            | 0x0400_0000
-            | if byte { 0x0040_0000 } else { 0 }
-            | if load { 0x0010_0000 } else { 0 }
-            | rd;
+        let base = cond | 0x0400_0000 | if byte { 0x0040_0000 } else { 0 } | if load { 0x0010_0000 } else { 0 } | rd;
         let address = trim(&ops[1]);
 
         if let Some(v) = address.strip_prefix('=') {
@@ -749,7 +743,7 @@ impl Pass {
         if v % 4 != 0 || !(-1020..=1020).contains(&v) {
             return error("offset must be a multiple of 4 within ±1020");
         }
-        Ok(up_bit(v >= 0) | v.unsigned_abs() as u32 / 4)
+        Ok(up_bit(v >= 0) | (v.unsigned_abs() / 4) as u32)
     }
 
     fn constant_words(&mut self, s: Option<&String>) -> R<u32> {

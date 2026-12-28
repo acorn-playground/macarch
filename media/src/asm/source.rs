@@ -2,9 +2,9 @@
 
 use super::Diagnostic;
 use super::mnemonic::is_opcode;
+use crate::host;
 use crate::symbols::SourceLocation;
 use crate::text::{self, trim};
-use crate::host;
 
 /// A line of the source.
 #[derive(Debug, Clone)]
