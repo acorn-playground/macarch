@@ -178,7 +178,9 @@ public final class ClassicLauncher {
     public init(game: ClassicGame, floppies: [FloppyImage], machine m: Machine) {
         self.game = game
         let discs = floppies.map { Optional($0.handle) }
-        handle = try! Core.make([Args.json(game)]) { arc_launcher_new($0, $1, discs, discs.count, m.core.handle, $2) }
+        handle = withExtendedLifetime((floppies, m)) {
+            try! Core.make([Args.json(game)]) { arc_launcher_new($0, $1, discs, discs.count, m.core.handle, $2) }
+        }
     }
 
     deinit { arc_launcher_free(handle) }

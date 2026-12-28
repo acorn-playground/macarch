@@ -407,6 +407,10 @@ impl Machine {
     /// Handles every event that's due, stopping when one has completed a
     /// frame (returning true).
     fn dispatch(&mut self) -> bool {
+        if self.bus.board.ioc_trace.is_some() {
+            // (As if from the instruction before the one that's next.)
+            self.bus.board.pc = self.cpu.pc.wrapping_sub(4);
+        }
         while let Some(slot) = self.bus.board.sched.take_due() {
             match slot {
                 Slot::Input => self.process_input(),

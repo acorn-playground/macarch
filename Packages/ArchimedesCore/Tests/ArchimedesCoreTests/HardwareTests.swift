@@ -245,6 +245,35 @@ final class SnapshotTests: XCTestCase {
     }
 }
 
+/// What crosses to the core as more than a number.
+final class FacadeTests: XCTestCase {
+    func testScheduledEventsArrive() throws {
+        let m = try syntheticMachine()
+        m.schedule(.init(tick: m.nominalTicks + 24_000, action: .keyDown(0x10)))
+        m.schedule(.init(tick: m.nominalTicks + 48_000, action: .mouseMove(3, -2)))
+        XCTAssertEqual(m.pendingInputEvents, 2)
+        m.run(ticks: 30_000)
+        XCTAssertEqual(m.pendingInputEvents, 1)
+        m.run(ticks: 30_000)
+        XCTAssertEqual(m.pendingInputEvents, 0)
+    }
+
+    /// A restore's discs may be nobody else's: reopened just for it.
+    func testRestoreReopensItsDiscs() throws {
+        let path = NSTemporaryDirectory() + "restore-\(UUID().uuidString).adf"
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        try Data(repeating: 0x5A, count: 819_200).write(to: URL(fileURLWithPath: path))
+        let m = try syntheticMachine()
+        m.insertFloppy(try FloppyImage.open(path: path))
+        m.run(ticks: 240_000)
+        let back = try Machine.restore(snapshot: m.snapshot(), rom: m.rom)
+        XCTAssertEqual(back.fdc.drives[0].disc?.sha256, m.fdc.drives[0].disc?.sha256)
+        XCTAssertNotNil(back.fdc.drives[0].disc)
+        back.run(ticks: 240_000); m.run(ticks: 240_000)
+        XCTAssertEqual(back.snapshot(), m.snapshot())
+    }
+}
+
 final class RunSplitTests: XCTestCase {
     /// Running in one call or in pieces must give the same machine.
     func testSplitRunMatchesSingleRun() throws {

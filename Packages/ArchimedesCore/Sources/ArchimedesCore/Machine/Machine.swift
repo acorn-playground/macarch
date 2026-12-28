@@ -335,7 +335,7 @@ public final class Machine {
         case .keyUp(let code): [e.tick, 1, Int(code), 0]
         case .mouseMove(let dx, let dy): [e.tick, 2, dx, dy]
         }
-        core.ask("schedule", event)
+        core.ask("schedule", event as Any)
     }
 
     /// Type a string with key down/up events spaced `intervalMs` apart.

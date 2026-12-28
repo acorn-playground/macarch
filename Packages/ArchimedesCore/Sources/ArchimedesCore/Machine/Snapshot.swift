@@ -93,8 +93,10 @@ extension Machine {
         let floppies = header.media.compactMap { m in resolveDisc(m).map { (drive: m.drive, image: $0) } }
         let args: [Any] = [data.data, rom.wire, floppies.map(\.drive)]
         let handles = floppies.map { Optional($0.image.handle) }
-        let handle = try Core.make(args) { a, n, fault in
-            withOptionalHandles(hardDiscs) { arc_machine_restore(a, n, handles, $0, $1, fault) }
+        let handle = try withExtendedLifetime(floppies) {
+            try Core.make(args) { a, n, fault in
+                withOptionalHandles(hardDiscs) { arc_machine_restore(a, n, handles, $0, $1, fault) }
+            }
         }
         return Machine(core: MachineCore(handle), rom: rom, hardDiscs: hardDiscs)
     }

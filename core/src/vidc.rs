@@ -386,6 +386,7 @@ impl Vidc {
         }
         self.render_line(self.raster, memc, board);
 
+        self.log_ioc_events(board);
         self.raster += 1;
         let ended = self.raster >= total;
         if ended {
