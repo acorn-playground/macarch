@@ -54,6 +54,7 @@ function build(c) {
   gen++;
   const t0 = performance.now();
   machine = mod.createMachine({ rom: c.rom, model: c.model ?? 'A3000', ramKB: c.ramKB ?? 0, cmosReset: true });
+  if (c.ide) machine.configureIDE(c.ide.bytes, { monitor: c.monitor, boot: c.ide.boot, screenPages: c.screenPages });
   if (c.classic) machine.startClassic(c.classic.game, c.classic.discs);
   for (const d of c.discs ?? []) machine.insertFloppy(d.bytes, { drive: d.drive ?? 0 });
   if (audioRate) machine.setAudioRate(audioRate);
@@ -162,7 +163,10 @@ onmessage = async (e) => {
         machine?.setAudioRate(audioRate);
         break;
       case 'build': build(m.config); break;
-      case 'power': if (config) build(config); break;
+      case 'power':
+        if (config?.ide) { machine.releaseKeys(); machine.powerOn(); audioPort?.postMessage('clear'); start(); }
+        else if (config) build(config);
+        break;
       case 'reset': machine?.reset(); break;
       case 'pause': stop(); break;
       case 'resume': start(); break;

@@ -16,7 +16,8 @@ use crate::memc::Space;
 use crate::pointer_follower::{self, PointerFollower};
 use arc_media::classics::Game;
 use arc_media::floppy::{FloppyImage, SharedFloppy, detect};
-use arc_media::model::MachineModel;
+use arc_media::hard_disc::HardDiscImage;
+use arc_media::model::{CmosSetting, MachineModel, MonitorType};
 use arc_media::rom::RomImage;
 use std::collections::HashMap;
 use std::sync::{Arc, PoisonError};
@@ -208,6 +209,36 @@ impl EmbeddedMachine {
         self.machine.reset();
     }
 
+    /// Fits a writable IDE drive (`bytes`, a raw image of 512-byte sectors)
+    /// and chooses the monitor, before the first power-on. `boot` starts
+    /// RISC OS from the drive; `screen_pages` is *Configure ScreenSize, 0
+    /// for RISC OS's own.
+    pub fn configure_ide(&mut self, bytes: &[u8], monitor: &str, boot: bool, screen_pages: i64) -> Result<()> {
+        let mut c = self.machine.configuration.clone();
+        let monitor = MonitorType::from_name(monitor).filter(|m| c.model.monitor_choices().contains(m));
+        let Some(monitor) =
+            monitor.filter(|_| !self.machine.powered_on && c.model.has_ide() && (0..=127).contains(&screen_pages))
+        else {
+            let why = "IDE and monitor must be configured on a compatible machine before power-on";
+            return Err(Failure::Configuration(why.into()));
+        };
+        let disc = HardDiscImage::from_bytes(bytes.to_vec(), 512).map_err(|e| Failure::Media(e.to_string()))?;
+        c.monitor = monitor.name().into();
+        c.hard_discs = vec![Some(disc.path().to_string())];
+        if boot {
+            c.cmos_settings.extend([CmosSetting::drive(4), CmosSetting::file_system(8), CmosSetting::BOOT]);
+        }
+        if screen_pages > 0 {
+            c.cmos_settings.push(CmosSetting::new(0x8F, 0xFF, screen_pages as u8)); // *Configure ScreenSize
+        }
+        let mut m = Machine::new(c, self.rom.clone(), Some(&[Some(Arc::new(disc))]))
+            .map_err(|e| Failure::Configuration(e.to_string()))?;
+        m.bus.vidc.audio.enabled = self.resampler.is_some();
+        self.machine = m;
+        self.picture.number = u64::MAX;
+        Ok(())
+    }
+
     // MARK: Input
 
     /// A key (`keyboard::key_named`'s codes: 0x00-0x67, mouse buttons 0x70-0x72).
@@ -376,13 +407,16 @@ impl EmbeddedMachine {
     }
 
     /// Replaces the machine with one restored from `bytes`. Its floppies
-    /// must be ones this machine has been given.
+    /// must be ones this machine has been given. Its hard discs stay, with
+    /// what's been written to them.
     pub fn restore_state(&mut self, bytes: &[u8]) -> Result<()> {
         if bytes.len() > MAX_INPUT_BYTES {
             return bad(format!("snapshot is {} bytes", bytes.len()));
         }
         let floppies = &self.floppies;
-        let mut m = Machine::restore(bytes, self.rom.clone(), |d| floppies.get(&d.sha256).cloned(), None)
+        let drives = self.machine.bus.hard_discs();
+        let drives = drives.iter().any(Option::is_some).then_some(drives);
+        let mut m = Machine::restore(bytes, self.rom.clone(), |d| floppies.get(&d.sha256).cloned(), drives)
             .map_err(|e| Failure::Snapshot(e.to_string()))?;
         m.bus.vidc.audio.enabled = self.resampler.is_some();
         self.machine = m;

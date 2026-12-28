@@ -1,11 +1,12 @@
-//! Hard disc images: raw sectors in a file.
+//! Hard disc images: raw sectors in a file, or in memory.
 
 use crate::error::{HardDiscError, Result};
 use crate::host;
 use serde::{Deserialize, Serialize};
 use std::fs::{File, OpenOptions};
-use std::sync::Arc;
+use std::io;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::{Arc, Mutex, PoisonError};
 
 /// Physical shape of a hard drive: ST506 drives under ADFS have 256-byte
 /// sectors, IDE drives 512.
@@ -81,8 +82,41 @@ impl HardDiscGeometry {
     }
 }
 
-/// A raw hard disc image (sectors in cylinder, head, sector order), written
-/// straight through to its file as a real drive would keep its data.
+/// Where a drive's data is.
+#[derive(Debug)]
+enum Store {
+    File(File),
+    /// The drive's own bytes, for a host without files.
+    Memory(Mutex<Vec<u8>>),
+}
+
+impl Store {
+    fn read_at(&self, bytes: &mut [u8], offset: u64) {
+        match self {
+            Store::File(file) => {
+                let _ = host::read_at(file, bytes, offset);
+            }
+            Store::Memory(data) => {
+                let data = data.lock().unwrap_or_else(PoisonError::into_inner);
+                bytes.copy_from_slice(&data[offset as usize..][..bytes.len()]);
+            }
+        }
+    }
+
+    fn write_at(&self, bytes: &[u8], offset: u64) -> io::Result<()> {
+        match self {
+            Store::File(file) => host::write_at(file, bytes, offset),
+            Store::Memory(data) => {
+                let mut data = data.lock().unwrap_or_else(PoisonError::into_inner);
+                data[offset as usize..][..bytes.len()].copy_from_slice(bytes);
+                Ok(())
+            }
+        }
+    }
+}
+
+/// A raw hard disc image in cylinder, head, sector order. Writes go straight
+/// to the host's file, or into the drive's own bytes on a host without files.
 /// Save states and rewind record the image's path and `write_count`, not its
 /// contents.
 #[derive(Debug)]
@@ -91,21 +125,34 @@ pub struct HardDiscImage {
     geometry: HardDiscGeometry,
     write_count: AtomicU64,
     suppress_writes: AtomicBool,
-    file: File,
+    store: Store,
 }
 
 /// A hard disc as a drive and whatever else has it open share it.
 pub type SharedHardDisc = Arc<HardDiscImage>;
 
 impl HardDiscImage {
-    fn new(path: &str, geometry: HardDiscGeometry, file: File) -> Self {
+    fn new(path: &str, geometry: HardDiscGeometry, store: Store) -> Self {
         HardDiscImage {
             path: path.to_string(),
             geometry,
             write_count: AtomicU64::new(0),
             suppress_writes: AtomicBool::new(false),
-            file,
+            store,
         }
+    }
+
+    /// A writable drive for a host without a filesystem, such as a browser.
+    pub fn from_bytes(bytes: Vec<u8>, sector_size: i64) -> Result<HardDiscImage> {
+        let size = bytes.len() as i64;
+        let geometry = match sector_size {
+            256 | 512 => HardDiscGeometry::infer(size, bytes.get(0xC00..0xE00), sector_size),
+            _ => None,
+        };
+        let geometry = geometry
+            .filter(|g| g.byte_count() == size)
+            .ok_or_else(|| HardDiscError::UnknownGeometry { path: "memory image".into(), size })?;
+        Ok(Self::new("HardDisc4", geometry, Store::Memory(Mutex::new(bytes))))
     }
 
     pub fn open(path: &str, sector_size: i64) -> Result<HardDiscImage> {
@@ -116,7 +163,7 @@ impl HardDiscImage {
         let got = host::read_at(&file, &mut boot, 0xC00).unwrap_or(0);
         let geometry = HardDiscGeometry::infer(size, (got == 0x200).then_some(&boot[..]), sector_size)
             .ok_or_else(|| HardDiscError::UnknownGeometry { path: path.to_string(), size })?;
-        Ok(Self::new(path, geometry, file))
+        Ok(Self::new(path, geometry, Store::File(file)))
     }
 
     /// A new, unformatted (zero-filled) image.
@@ -126,7 +173,7 @@ impl HardDiscImage {
         let file =
             OpenOptions::new().read(true).write(true).create(true).truncate(true).open(path).map_err(|_| cannot())?;
         file.set_len(size).map_err(|_| cannot())?;
-        Ok(Self::new(path, geometry, file))
+        Ok(Self::new(path, geometry, Store::File(file)))
     }
 
     pub fn path(&self) -> &str {
@@ -165,7 +212,7 @@ impl HardDiscImage {
     pub fn read(&self, cylinder: i64, head: i64, sector: i64) -> Option<Vec<u8>> {
         let o = self.offset(cylinder, head, sector)?;
         let mut b = vec![0; self.geometry.sector_size as usize];
-        let _ = host::read_at(&self.file, &mut b, o as u64);
+        self.store.read_at(&mut b, o as u64);
         Some(b)
     }
 
@@ -178,7 +225,7 @@ impl HardDiscImage {
         }
         self.write_count.fetch_add(1, Relaxed);
         let size = self.geometry.sector_size as usize;
-        host::write_at(&self.file, &data[..data.len().min(size)], o as u64).is_ok() && data.len() >= size
+        self.store.write_at(&data[..data.len().min(size)], o as u64).is_ok() && data.len() >= size
     }
 
     /// Writes what a new image starts with: `bytes` from its beginning, but
@@ -186,7 +233,7 @@ impl HardDiscImage {
     pub(crate) fn fill(&self, bytes: &[u8]) -> Result<()> {
         for (i, chunk) in bytes.chunks(0x10000).enumerate() {
             if chunk.iter().any(|&b| b != 0) {
-                host::write_at(&self.file, chunk, i as u64 * 0x10000)?;
+                self.store.write_at(chunk, i as u64 * 0x10000)?;
             }
         }
         self.synchronize();
@@ -195,6 +242,8 @@ impl HardDiscImage {
 
     /// Pushes written data to the disc (on eject and quit).
     pub fn synchronize(&self) {
-        let _ = self.file.sync_data();
+        if let Store::File(file) = &self.store {
+            let _ = file.sync_data();
+        }
     }
 }

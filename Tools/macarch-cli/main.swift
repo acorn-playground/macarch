@@ -120,7 +120,7 @@ case "hard-disc-create":
     // hard-disc-create <file> [cylinders heads [sectors]] [--ide] [--blank]  (default ST506 615 x 4, 20 MB; IDE 977 x 5 x 17, 40 MB; formatted)
     guard let p = args.first else { fail("hard-disc-create <file> [cylinders heads]", code: 1) }
     // hard-disc-create <file> --ide [cylinders heads sectors]: an IDE drive (512-byte sectors)
-    // hard-disc-create <file> ... --from <zip or folder>: formatted, with those files in $
+    // --from <zip, folder or ADF> installs the files in $. --boot runs $.!Boot.
     let ide = flag("--ide")
     let source = value("--from")
     let nums = args.dropFirst().filter { $0 != source }.compactMap { Int($0) }
@@ -130,7 +130,8 @@ case "hard-disc-create":
     do {
         if let source {
             let items = try ADFSHardDiscBuilder.items(from: source)
-            try ADFSHardDiscBuilder.create(path: p, geometry: g, name: "HardDisc4", items: items)
+            try ADFSHardDiscBuilder.create(path: p, geometry: g, name: "HardDisc4", items: items,
+                                           bootOption: flag("--boot") ? 2 : 0)
             FileHandle.standardError.write("\(items.count) files from \(source)\n".data(using: .utf8)!)
         } else if flag("--blank") { try HardDiscImage.create(path: p, geometry: g) } else { try ADFSFormatter.createFormattedImage(path: p, geometry: g, name: "HardDisc4") }
     } catch { fail("\(error)", code: 3) }

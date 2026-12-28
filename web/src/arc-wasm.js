@@ -81,6 +81,11 @@ export class ArcMachine {
   powerOn() { this.mod.check(this.x.arc_power_on(this.handle)); }
   reset() { this.mod.check(this.x.arc_reset(this.handle)); }
 
+  configureIDE(bytes, { monitor = 'standard', boot = false, screenPages = 0 } = {}) {
+    this.mod.withBytes(bytes, (p, n) => this.mod.withBytes(encoder.encode(monitor), (mp, ml) =>
+      this.mod.check(this.x.arc_configure_ide(this.handle, p, n, mp, ml, boot ? 1 : 0, screenPages))));
+  }
+
   /** Runs `ticks` (24 MHz) of guest time; returns the stop reason (0 completed). */
   run(ticks) { return this.mod.check(this.x.arc_run(this.handle, ticks)); }
   get ticks() { return this.x.arc_ticks(this.handle); }

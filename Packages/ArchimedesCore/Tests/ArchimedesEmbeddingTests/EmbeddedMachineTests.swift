@@ -86,6 +86,25 @@ final class EmbeddedMachineTests: XCTestCase {
         XCTAssertEqual(try a.readMemory(0x0200_0000, count: 65536, logical: true), try b.readMemory(0x0200_0000, count: 65536, logical: true))
     }
 
+    func testMemoryBackedIDEKeepsWritesAcrossPowerAndStateRestore() throws {
+        let model = try EmbeddedMachine(model: "A5000", ramKB: 4096, rom: Self.syntheticROM(try Self.fixtures().synthetic))
+        let geometry = HardDiscGeometry(cylinders: 8, heads: 2, sectorsPerTrack: 16, sectorSize: 512)
+        var bytes = try ADFSHardDiscBuilder.build(geometry: geometry, name: "HardDisc4", items: [])
+        bytes += Array(repeating: 0, count: geometry.byteCount - bytes.count)
+        try model.configureIDE(bytes: bytes, monitor: "vga", boot: true, screenPages: 10)
+        XCTAssertEqual(model.machine.configuration.monitorType, .vga)
+        try model.run(ticks: 480_000)
+        let state = model.saveState()
+        let disc = try XCTUnwrap(model.machine.hardDiscImages.first ?? nil)
+        let contents = [UInt8](repeating: 0xA5, count: 512)
+        XCTAssertTrue(disc.write(cylinder: 7, head: 1, sector: 15, contents))
+        model.powerOn()
+        try model.restoreState(state)
+        let restored = try XCTUnwrap(model.machine.hardDiscImages.first ?? nil)
+        XCTAssertEqual(restored.read(cylinder: 7, head: 1, sector: 15), contents)
+        XCTAssertEqual(bytes.last, 0)
+    }
+
     func testInvalidInputsFailCleanly() throws {
         let f = try Self.fixtures().synthetic
         let rom = Self.syntheticROM(f)

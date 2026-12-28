@@ -36,6 +36,10 @@ fn call(e: &mut EmbeddedMachine, name: &str, args: Args) -> Answer {
         }
         "powerOn" => e.power_on(),
         "reset" => e.reset(),
+        "configureIDE" => {
+            let (bytes, monitor, boot, screen_pages): (Blob, String, bool, i64) = args.get()?;
+            e.configure_ide(&bytes.0, &monitor, boot, screen_pages)?;
+        }
         "key" => {
             let (code, down): (i64, bool) = args.get()?;
             e.key(code, down)?;

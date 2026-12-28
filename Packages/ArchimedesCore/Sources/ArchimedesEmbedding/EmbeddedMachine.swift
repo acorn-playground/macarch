@@ -111,6 +111,16 @@ public final class EmbeddedMachine {
 
     public func reset() { _ = try? call("reset") }
 
+    /// Fits a writable IDE drive (a raw image of 512-byte sectors) and
+    /// chooses the monitor, before the first power-on. `boot` starts RISC OS
+    /// from the drive; `screenPages` is *Configure ScreenSize, 0 for RISC
+    /// OS's own.
+    public func configureIDE(bytes: [UInt8], monitor: String, boot: Bool, screenPages: Int = 0) throws {
+        try call("configureIDE", Data(bytes), monitor, boot, screenPages)
+        machine = core.machine(rom: rom)
+        rgbaFrameNumber = .max
+    }
+
     // MARK: Input
 
     /// A key (ArcKey code: 0x00-0x67, mouse buttons 0x70-0x72).

@@ -80,6 +80,12 @@ All in `wasm/src/lib.rs`; `web/src/arc-wasm.js` wraps it.
   takes effect at the current guest time, between runs.
 - **Media:** `arc_insert_floppy(h, drive, p, n, wp)`, `arc_eject_floppy`,
   `arc_floppy_contents` (writes included; nothing is written back anywhere).
+  `arc_configure_ide(h, image, imageLen, monitor, monitorLen, boot, screenPages)`
+  fits a writable raw 512-byte-sector IDE image before power-on. The monitor
+  name selects the emulated ID lines. A nonzero boot flag selects ADFS drive 4.
+  The optional screen allocation is in MEMC pages, with zero keeping the ROM
+  default. Drive writes last for the machine's lifetime, including resets and
+  restoration of its CPU and memory state.
 - **Classics:** `arc_start_classic(h, json, n, discs, n)` with the game's
   `classics.json` entry and its discs packed as `[u32 LE length, bytes]…`. The
   launcher is stepped every 0.25 *guest* seconds inside `arc_run`, so results

@@ -200,6 +200,28 @@ pub unsafe extern "C" fn arc_create(
     })
 }
 
+/// Fits a writable raw IDE image (512-byte sectors) and the monitor, before
+/// power-on (`EmbeddedMachine::configure_ide`).
+///
+/// # Safety
+/// Both buffers must be as long as they're said to be.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arc_configure_ide(
+    h: i32,
+    p: *const u8,
+    n: i32,
+    monitor: *const u8,
+    monitor_len: i32,
+    boot: i32,
+    screen_pages: i32,
+) -> i32 {
+    with(h, |m| {
+        // Safety: the caller's.
+        let (disc, name) = unsafe { (bytes(p, n)?, bytes(monitor, monitor_len)?) };
+        m.configure_ide(disc, &String::from_utf8_lossy(name), boot != 0, screen_pages as i64).map(|()| 0)
+    })
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn arc_release(h: i32) -> i32 {
     module(|m| match m.machines.remove(&h) {
