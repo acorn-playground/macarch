@@ -398,7 +398,7 @@ impl Debugger {
     }
 
     /// Whether the CPU has to be run through the debugger.
-    pub(crate) fn is_watching(&self) -> bool {
+    pub fn is_watching(&self) -> bool {
         self.watching
     }
 

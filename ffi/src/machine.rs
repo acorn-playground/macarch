@@ -102,6 +102,26 @@ pub unsafe extern "C" fn arc_machine_reset(m: *mut Machine) {
 }
 
 /// Where a machine is, for what's asked often.
+/// MEMC's settings, and the sizes of what it drives.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MemcRegisters {
+    ram_size: usize,
+    rom_size: usize,
+    page_size_code: u32,
+    rom_overlay: bool,
+    video_dma: bool,
+    sound_dma: bool,
+    vinit: u32,
+    vstart: u32,
+    vend: u32,
+    cinit: u32,
+    sstart: u32,
+    send_next: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cache_enabled: Option<bool>,
+}
+
 #[repr(C)]
 pub struct ArcStatus {
     ticks: u64,
@@ -540,6 +560,25 @@ fn machine_call(m: &mut Machine, name: &str, args: Args) -> Answer {
         "deviceLog" => log(&m.bus.board.log, String::clone),
         "floppyTrace" => log(&m.bus.fdc.trace, |e| (e.tick, e.pc, e.text.clone())),
         "camLog" => log(&m.bus.memc.cam_log, ToString::to_string),
+        "memcRegisters" => {
+            let memc = &m.bus.memc;
+            answer(MemcRegisters {
+                ram_size: memc.ram_size(),
+                rom_size: memc.rom().len(),
+                page_size_code: memc.page_size_code,
+                rom_overlay: memc.rom_overlay,
+                video_dma: memc.video_dma_enabled,
+                sound_dma: memc.sound_dma_enabled,
+                vinit: memc.vinit,
+                vstart: memc.vstart,
+                vend: memc.vend,
+                cinit: memc.cinit,
+                sstart: memc.sstart,
+                send_next: memc.send_next,
+                cache_enabled: memc.cache.as_ref().map(|c| c.enabled()),
+            })
+        }
+        "processor" => answer((m.cpu.exception_counts, m.cpu.has_swp, m.bus.memc.cache.is_some())),
         "mappedPages" => answer(m.bus.memc.mapped_pages()),
         "watchPage" => {
             let (page,): (Maybe<u32>,) = args.get()?;

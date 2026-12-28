@@ -2,6 +2,8 @@
 //! files, and patterns to fill them with.
 #![allow(dead_code)]
 
+pub mod mandelbrot;
+
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};

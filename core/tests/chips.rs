@@ -128,6 +128,22 @@ fn a540_memcs_have_128_pages_each() {
     assert_eq!(pages(16384), 512);
 }
 
+/// 4 MB ROMs: MEMC's high ROM space is 8 MB and the sockets are wired for
+/// 4 MB, so a ROM that size is all there at &3800000, and mirrored once.
+#[test]
+fn the_whole_of_a_4_mb_rom_is_mapped() {
+    let mut image: Vec<u8> = (0..4 << 20).map(|i| (i >> 12) as u8).collect();
+    image[..4].copy_from_slice(&[0x10, 0x00, 0x00, 0xEA]);
+    let memc = Memc::new(1 << 20, &image, 8, false);
+    assert_eq!(memc.rom().len(), 4 << 20);
+    for offset in [0, 0x1F_F000, 0x20_0000, 0x3F_F000] {
+        let expected = memc.rom_word(offset);
+        assert_eq!((expected >> 8) as u8, (offset >> 12) as u8, "&{offset:x} is its own");
+        assert_eq!(memc.rom_word(0x0380_0000 + offset), expected);
+        assert_eq!(memc.rom_word(0x03C0_0000 + offset), expected, "mirrored above &3C00000");
+    }
+}
+
 // MARK: The ARM3's cache
 
 /// A cached word costs one processor cycle; a miss fetches a line.
