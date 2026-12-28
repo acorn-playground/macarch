@@ -60,25 +60,38 @@ public enum EconetGatewayMessage: Sendable, Equatable {
 
 /// (Sendable: what's shared with other threads is under its lock; the rest
 /// is only used on the network's thread.)
-public final class EconetGateway: EconetLineDevice, @unchecked Sendable {
+public final class EconetGateway: @unchecked Sendable {
     /// Stations on other Macs, which this gateway answers for.
+    let handle = arc_gateway_new()!
+
+    @discardableResult
+    private func ask(_ name: String, _ args: Any...) -> Reply {
+        try! Core.with(args) { arc_gateway_call(handle, name, $0, $1) }
+    }
+
     public var remoteStations: Set<UInt8> {
-        get { lock.withLock { _remoteStations } }
-        set { lock.withLock { _remoteStations = newValue } }
+        get { Set(ask("remoteStations").value.list.map(\.uint8)) }
+        set { ask("setRemoteStations", newValue.map { Int($0) }) }
     }
     /// The local stations shared into the room, or nil for all. Frames from
     /// the room for others are refused, and theirs aren't sent.
     public var sharedStations: Set<UInt8>? {
-        get { lock.withLock { _sharedStations } }
-        set { lock.withLock { _sharedStations = newValue } }
+        get { ask("sharedStations").optional.map { Set($0.list.map(\.uint8)) } }
+        set { ask("setSharedStations", Args.maybe(newValue.map { $0.map { Int($0) } })) }
     }
     /// What the gateway sends to the room (called on the network's thread).
     public var send: (EconetGatewayMessage) -> Void
     /// How long the line's held for an answer before giving up, in ticks
     /// (2 seconds).
-    public var holdLimit: UInt64 = 2 * EconetTime.ticksPerSecond
+    public var holdLimit: UInt64 {
+        get { ask("limits").value[0].uint64 }
+        set { ask("setLimits", newValue, lineWaitLimit) }
+    }
     /// How long a frame from the room waits for the line to be free (0.1 s).
-    public var lineWaitLimit: UInt64 = EconetTime.ticksPerSecond / 10
+    public var lineWaitLimit: UInt64 {
+        get { ask("limits").value[1].uint64 }
+        set { ask("setLimits", holdLimit, newValue) }
+    }
 
     /// What it's doing, for the inspector and tests.
     public enum Activity: Sendable, Equatable {
@@ -89,7 +102,7 @@ public final class EconetGateway: EconetLineDevice, @unchecked Sendable {
         case awaitingLocal(station: UInt8)
     }
 
-    public struct Counters: Sendable, Equatable {
+    public struct Counters: Sendable, Equatable, Decodable {
         public var framesOut = 0
         public var framesIn = 0
         public var broadcastsOut = 0
@@ -99,312 +112,56 @@ public final class EconetGateway: EconetLineDevice, @unchecked Sendable {
         public var timeouts = 0
     }
 
-    public var activity: Activity { lock.withLock { publishedActivity } }
-    public var counters: Counters { lock.withLock { publishedCounters } }
+    public var activity: Activity { Activity(wire: ask("activity").value) }
+    public var counters: Counters { ask("counters").decoded() }
 
-    public init(send: @escaping (EconetGatewayMessage) -> Void = { _ in }) {
-        self.send = send
-    }
+    public init(send: @escaping (EconetGatewayMessage) -> Void = { _ in }) { self.send = send }
+
+    deinit { arc_gateway_free(handle) }
 
     /// A message from the room, for the network's thread to act on.
-    public func receive(_ message: EconetGatewayMessage) {
-        lock.withLock { inbox.append(message) }
-    }
-
-    // MARK: State (the network's thread)
-
-    private let lock = NSLock()
-    private var _remoteStations: Set<UInt8> = []
-    private var _sharedStations: Set<UInt8>?
-    private var inbox: [EconetGatewayMessage] = []
-    private var publishedActivity = Activity.idle
-    private var publishedCounters = Counters()
-    private var counters_ = Counters()
-
-    private struct Transaction {
-        /// The local station and the remote one.
-        var local: UInt8
-        var remote: UInt8
-        var id: UInt32
-        /// The stage of the last frame either way.
-        var stage: Int
-        /// The stage of its last frame (from its scout).
-        var finalStage: Int
-
-        /// Two frames for PEEK, HALT, CONTINUE and machine type (immediate
-        /// operations on port 0); four for everything else.
-        static func finalStage(scout bytes: [UInt8]) -> Int {
-            guard bytes.count >= 6, bytes[5] == 0 else { return 3 }
-            return [0x81, 0x86, 0x87, 0x88].contains(bytes[4] | 0x80) ? 1 : 3
-        }
-    }
-
-    private enum State {
-        case idle
-        /// Flags on the line until the room answers (or `deadline`).
-        case holding(Transaction, deadline: UInt64)
-        /// Sent a frame here for `transaction.remote`; waiting for the local
-        /// station's answer, or the line to go quiet after `since`.
-        case awaitingLocal(Transaction, since: UInt64)
-    }
-
-    private var state = State.idle
-    /// `sharedStations`, as of this quantum.
-    private var shared: Set<UInt8>?
-    private var nextTransaction: UInt32 = 1
-    /// Heard symbols still to come, in time order.
-    private var heard: [(time: UInt64, symbol: EconetSymbol)] = []
-    /// The frame being received, and whether it's spoiled.
-    private var receiving: [UInt8] = []
-    private var receivingChecks = 0
-    private var receivingSpoiled = false
-    /// When the line was last busy: the end of the last symbol heard, or of
-    /// the gateway's own.
-    private var lineQuietSince: UInt64 = 0
-    /// What to transmit next (as which station), one symbol a byte-time.
-    private var outgoing: [(station: UInt8, symbol: EconetSymbol)] = []
-    /// When the gateway's next symbol may start.
-    private var transmitAt: UInt64 = 0
-    /// The station flags are sent as while holding.
-    private var holdingFor: UInt8 = 0
-    /// Frames from the room waiting for the line (and since when).
-    private var waiting: [(message: EconetGatewayMessage, since: UInt64)] = []
-
-    public func hear(_ symbols: [(time: UInt64, symbol: EconetSymbol)]) {
-        heard.append(contentsOf: symbols)
-        heard.sort { $0.time < $1.time }
-    }
-
-    public func run(from start: UInt64, to end: UInt64, clock: Bool, bitTime: Int, delay: UInt64) -> [(time: UInt64, station: UInt8, symbol: EconetSymbol)] {
-        let byteTime = UInt64(bitTime * 8)
-        let quiet = UInt64(bitTime * 15)
-        var out: [(time: UInt64, station: UInt8, symbol: EconetSymbol)] = []
-        let messages = lock.withLock { () -> [EconetGatewayMessage] in
-            defer { inbox.removeAll() }
-            return inbox
-        }
-        let remotes = remoteStations
-        shared = sharedStations
-
-        // What's been heard up to the end of this quantum, in order.
-        var index = 0
-        while index < heard.count && heard[index].time <= end {
-            let (time, symbol) = heard[index]
-            index += 1
-            lineQuietSince = max(lineQuietSince, time)
-            hearSymbol(symbol, at: time, remotes: remotes)
-        }
-        heard.removeFirst(index)
-
-        for message in messages {
-            fromRoom(message, at: start, remotes: remotes)
-        }
-        // Frames from the room waiting for the line: go if it's quiet.
-        if case .idle = state, !waiting.isEmpty, outgoing.isEmpty {
-            let lineIdle = start >= lineQuietSince + quiet
-            let (message, since) = waiting[0]
-            if lineIdle && clock {
-                waiting.removeFirst()
-                transmitFromRoom(message, at: start)
-            } else if start > since + lineWaitLimit {
-                waiting.removeFirst()
-                refuse(message)
-            }
-        }
-
-        switch state {
-        case .idle:
-            break
-        case .holding(let transaction, let deadline):
-            if start >= deadline {
-                // No answer: let the line go, so the sender sees it quiet.
-                counters_.timeouts += 1
-                state = .idle
-                outgoing.removeAll()
-                _ = transaction
-            }
-        case .awaitingLocal(let transaction, let since):
-            // The local station had its chance: quiet for 15 bits after the
-            // gateway's frame, allowing the line's delay both ways and a
-            // byte-time more (a symbol's only heard when its last bit's in,
-            // but the line was busy from its first: a slow station, like a
-            // Level 2 server, holds it with flags before it answers).
-            if outgoing.isEmpty && since != .max && start >= max(since, lineQuietSince) + quiet + 2 * delay + byteTime {
-                if receiving.isEmpty {
-                    counters_.noReplies += 1
-                    send(.noReply(transaction: transaction.id, from: transaction.local, to: transaction.remote))
-                    state = .idle
-                }
-            }
-        }
-
-        // Transmit: the queued frame, else flags while holding.
-        var time = max(transmitAt, start)
-        while time < end && clock {
-            if !outgoing.isEmpty {
-                let next = outgoing.removeFirst()
-                out.append((time, next.station, next.symbol))
-            } else if case .holding = state {
-                out.append((time, holdingFor, .flag))
-            } else {
-                break
-            }
-            lineQuietSince = max(lineQuietSince, time + byteTime)
-            if case .awaitingLocal(let transaction, _) = state, outgoing.isEmpty {
-                // The frame's gone: the answer's due from now.
-                state = .awaitingLocal(transaction, since: time + byteTime)
-            }
-            time += byteTime
-        }
-        transmitAt = time
-        publish()
-        return out
-    }
-
-    // MARK: The line
-
-    private func hearSymbol(_ symbol: EconetSymbol, at time: UInt64, remotes: Set<UInt8>) {
-        switch symbol {
-        case .flag:
-            if !receiving.isEmpty {
-                if !receivingSpoiled && receivingChecks >= 2 && receiving.count >= 4 {
-                    heardFrame(receiving, at: time, remotes: remotes)
-                }
-                receiving.removeAll()
-            }
-            receivingChecks = 0
-            receivingSpoiled = false
-        case .byte(let byte):
-            receiving.append(byte)
-        case .check:
-            receivingChecks += 1
-        case .abort, .garbage:
-            receiving.removeAll()
-            receivingChecks = 0
-            receivingSpoiled = true
-        }
-    }
-
-    /// A whole frame from a local station.
-    private func heardFrame(_ bytes: [UInt8], at time: UInt64, remotes: Set<UInt8>) {
-        let to = bytes[0], from = bytes[2]
-        guard !remotes.contains(from), shared?.contains(from) ?? true else { return }
-        if to == 0xFF {
-            counters_.broadcastsOut += 1
-            send(.broadcast(bytes: bytes))
-            return
-        }
-        switch state {
-        case .awaitingLocal(var transaction, _) where to == transaction.remote && from == transaction.local:
-            // The local station's answer.
-            transaction.stage += 1
-            let final = transaction.stage >= transaction.finalStage
-            counters_.framesOut += 1
-            send(.frame(transaction: transaction.id, stage: transaction.stage, final: final, bytes: bytes))
-            if final {
-                state = .idle
-            } else {
-                hold(transaction, at: time)
-            }
-        case .idle where remotes.contains(to) && bytes.count >= 6:
-            // A scout for a remote station: a new transaction.
-            let transaction = Transaction(local: from, remote: to, id: nextTransaction, stage: 0,
-                                          finalStage: Transaction.finalStage(scout: bytes))
-            nextTransaction &+= 1
-            counters_.framesOut += 1
-            send(.frame(transaction: transaction.id, stage: 0, final: false, bytes: bytes))
-            hold(transaction, at: time)
-        default:
-            break
-        }
-    }
-
-    private func hold(_ transaction: Transaction, at time: UInt64) {
-        holdingFor = transaction.remote
-        state = .holding(transaction, deadline: time + holdLimit)
-        transmitAt = max(transmitAt, time)
-    }
+    public func receive(_ message: EconetGatewayMessage) { ask("receive", message.wire) }
 
     // MARK: The room
+}
 
-    private func fromRoom(_ message: EconetGatewayMessage, at time: UInt64, remotes: Set<UInt8>) {
-        switch message {
-        case .broadcast:
-            counters_.broadcastsIn += 1
-            waiting.append((message, time))
-        case .noReply(let id, _, let to):
-            if case .holding(let transaction, _) = state, transaction.id == id, transaction.local == to {
-                // Its station didn't answer: let the line go.
-                counters_.noReplies += 1
-                state = .idle
-            }
-        case .frame(let id, let stage, let final, let bytes):
-            counters_.framesIn += 1
-            let to = bytes[0], from = bytes[2]
-            if case .holding(var transaction, _) = state, transaction.remote == from, transaction.local == to,
-               stage == transaction.stage + 1 {
-                // The answer: stop the flags and put it on the line.
-                transaction.stage = stage
-                transaction.id = id
-                queueFrame(bytes, as: from)
-                state = final ? .idle : .awaitingLocal(transaction, since: .max)
-            } else if stage == 0, let shared, !shared.contains(to) {
-                // For a station that isn't shared: as if it weren't there.
-                refuse(message)
-            } else if stage == 0 {
-                // A scout from a remote station.
-                if case .idle = state, waiting.allSatisfy({ if case .frame = $0.message { false } else { true } }) {
-                    waiting.append((message, time))
-                } else {
-                    refuse(message)
-                }
-            }
-            // Anything else is stale (a transaction given up on).
-        }
+import CArc
+import Foundation
+
+extension EconetGateway {
+    /// Sends the room what the line's last quantum had for it.
+    func sendOutbox() {
+        guard let messages = try! arc_gateway_take_outbox(handle).take().optional else { return }
+        for message in messages.list { send(EconetGatewayMessage(wire: message)) }
     }
+}
 
-    /// Puts a frame from the room on the line (it's quiet).
-    private func transmitFromRoom(_ message: EconetGatewayMessage, at time: UInt64) {
-        switch message {
-        case .broadcast(let bytes):
-            queueFrame(bytes, as: bytes[2])
-        case .frame(let id, let stage, _, let bytes):
-            let transaction = Transaction(local: bytes[0], remote: bytes[2], id: id, stage: stage,
-                                          finalStage: Transaction.finalStage(scout: bytes))
-            queueFrame(bytes, as: bytes[2])
-            state = .awaitingLocal(transaction, since: .max)
-        case .noReply:
-            break
-        }
-        transmitAt = max(transmitAt, time)
-    }
-
-    private func refuse(_ message: EconetGatewayMessage) {
-        guard case .frame(let id, _, _, let bytes) = message else { return }
-        counters_.refusedBusy += 1
-        send(.noReply(transaction: id, from: bytes[0], to: bytes[2]))
-    }
-
-    private func queueFrame(_ bytes: [UInt8], as station: UInt8) {
-        outgoing.append((station, .flag))
-        outgoing.append(contentsOf: bytes.map { (station, EconetSymbol.byte($0)) })
-        outgoing.append((station, .check))
-        outgoing.append((station, .check))
-        outgoing.append((station, .flag))
-    }
-
-    private func publish() {
-        let activity: Activity = switch state {
-        case .idle: .idle
-        case .holding(let t, _): .holding(station: t.remote)
-        case .awaitingLocal(let t, _): .awaitingLocal(station: t.local)
-        }
-        let counters = counters_
-        lock.withLock {
-            publishedActivity = activity
-            publishedCounters = counters
+extension EconetGateway.Activity {
+    fileprivate init(wire a: Value) {
+        switch a["type"]!.string {
+        case "holding": self = .holding(station: a["station"]!.uint8)
+        case "awaitingLocal": self = .awaitingLocal(station: a["station"]!.uint8)
+        default: self = .idle
         }
     }
 }
 
-import Foundation
+// As they cross: the kind, transaction, stage, whether it's the last, who
+// it's from and to, and the frame.
+extension EconetGatewayMessage {
+    init(wire m: Value) {
+        switch m[0].int {
+        case 1: self = .frame(transaction: m[1].uint32, stage: m[2].int, final: m[3].bool, bytes: m[6].bytes)
+        case 2: self = .noReply(transaction: m[1].uint32, from: m[4].uint8, to: m[5].uint8)
+        default: self = .broadcast(bytes: m[6].bytes)
+        }
+    }
+
+    var wire: Any {
+        switch self {
+        case .frame(let transaction, let stage, let final, let bytes): [1, Int(transaction), stage, final, 0, 0, bytes.data] as [Any]
+        case .noReply(let transaction, let from, let to): [2, Int(transaction), 0, false, Int(from), Int(to), Data()] as [Any]
+        case .broadcast(let bytes): [3, 0, 0, false, 0, 0, bytes.data] as [Any]
+        }
+    }
+}

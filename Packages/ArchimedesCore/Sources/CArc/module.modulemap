@@ -1,0 +1,5 @@
+module CArc {
+    header "../../../../ffi/include/arc.h"
+    link "arc"
+    export *
+}

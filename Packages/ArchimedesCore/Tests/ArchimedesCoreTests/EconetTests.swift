@@ -42,7 +42,7 @@ final class EconetTests: XCTestCase {
     func testStationNumberInCMOS() throws {
         let (net, ms) = try stations([7])
         let m = ms[0]
-        XCTAssertEqual(m.cmos[Machine.cmosStation], 7)
+        XCTAssertEqual(m.cmos[0x40], 7) // CMOS byte 0
         type(m, "SYS &4000A TO S%,N%:PRINT \"STN \";S%;\" NET \";N%\n", on: net, seconds: 2)
         XCTAssertTrue(screen(m).contains("STN 7 NET 0"), String(screen(m).suffix(400)))
     }

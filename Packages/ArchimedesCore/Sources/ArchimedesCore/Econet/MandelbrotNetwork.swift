@@ -37,99 +37,60 @@ public enum MandelbrotNetwork {
     /// file has BOOT, with boot option 2 (*Run) and `BOOT` for its
     /// directory.
     public static let bootUser = "BOOT"
-    public static let bootFile = """
-        | Distributed Mandelbrot: a worker's network boot
-        Run Net:$.LIBRARY.Worker
-
-        """
-
-    /// Read and write for the owner (SYST), read for everyone else: Level
-    /// 4 refuses to open a file without it ("Insufficient access").
-    static let publicRead: UInt8 = 0x13
+    public static let bootFile = Core.ask("mandelbrot.texts").value[0].string
 
     /// The server's files: Level 4's from the user's disc, the programs
     /// in `$.LIBRARY`, and the workers' boot file.
     public static func serverItems(fromLevel4Disc bytes: [UInt8]) throws -> [ADFSHardDiscBuilder.Item] {
-        var items = try Level4.serverItems(fromDisc: bytes)
-        func readable(_ path: [String], _ data: [UInt8], type: UInt16) -> ADFSHardDiscBuilder.Item {
-            var item = ADFSHardDiscBuilder.Item(path: path, data: data, type: type)
-            item.attributes = publicRead
-            return item
-        }
-        for file in guestFiles {
-            items.append(readable([library, file.name], file.contents, type: file.type))
-        }
-        items.append(readable([bootUser, "!ArmBoot"], Array(bootFile.utf8), type: 0xFEB))
-        return items
+        try Core.call("mandelbrot.serverItems", bytes.data).value.items
     }
 
     /// The file server's hard disc, as an image.
     public static func fileServerDisc(fromLevel4Disc bytes: [UInt8], geometry: HardDiscGeometry) throws -> [UInt8] {
-        try ADFSHardDiscBuilder.build(geometry: geometry, name: "FileServer", items: serverItems(fromLevel4Disc: bytes), bootOption: 2)
+        try Core.call("mandelbrot.fileServerDisc", bytes.data, Args.fields(geometry)).value.bytes
     }
 
     /// Makes the file server's hard disc at `path`.
     public static func createFileServerDisc(path: String, geometry: HardDiscGeometry, fromLevel4Disc bytes: [UInt8]) throws {
-        try ADFSHardDiscBuilder.create(path: path, geometry: geometry, name: "FileServer", items: serverItems(fromLevel4Disc: bytes),
-                                       bootOption: 2)
+        _ = try Core.call("mandelbrot.createFileServerDisc", path, Args.fields(geometry), bytes.data)
     }
 
     /// The Guide's hard disc: a boot file that selects the network, logs
     /// on as GUEST and leaves the teacher at a `*` prompt to type Mandel.
     /// (Nothing of Acorn's on it: only MacArch's boot file.)
-    public static let guideBootFile = """
-        | Distributed Mandelbrot: the Guide
-        Net
-        Logon GUEST
-        Echo <22><12>
-        Echo Welcome to the Distributed Mandelbrot!
-        Echo
-        Echo This machine is the Guide. The other Archimedes on the network are the
-        Echo workers: they've started up from the file server, and they're waiting
-        Echo for something to do.
-        Echo
-        Echo To have them draw the Mandelbrot set together, type   Mandel   and press
-        Echo Return. The Guide hands out the picture a tile at a time; each worker
-        Echo works out its tiles and sends them back over Econet.
-        Echo
-        Echo Watch the workers' screens too. Try switching one off part way through:
-        Echo the others pick up its tiles. When the picture's done, press any key.
-        Echo
-        Echo To send the workers back to waiting, type   Mandel Stop
-        Echo
-        Gos
+    public static let guideBootFile = Core.ask("mandelbrot.texts").value[1].string
 
-        """
-
-    public static func guideItems() -> [ADFSHardDiscBuilder.Item] {
-        [ADFSHardDiscBuilder.Item(path: ["!Boot"], data: Array(guideBootFile.utf8), type: 0xFEB)]
-    }
+    public static func guideItems() -> [ADFSHardDiscBuilder.Item] { Core.ask("mandelbrot.guideItems").value.items }
 
     /// Makes the Guide's hard disc at `path`.
     public static func createGuideDisc(path: String, geometry: HardDiscGeometry) throws {
-        try ADFSHardDiscBuilder.create(path: path, geometry: geometry, name: "Guide", items: guideItems(), bootOption: 2)
+        _ = try Core.call("mandelbrot.createGuideDisc", path, Args.fields(geometry))
     }
 
     /// The Guide's configuration: boot from its hard disc (ADFS drive 4),
     /// with the file server's station for its log-on.
     public static func guideCMOSSettings(fileServer station: Int = fileServer) -> [CMOSSetting] {
-        [.fileSystem(8), .drive(4), .boot, CMOSSetting(byte: 1, value: UInt8(clamping: station)), CMOSSetting(byte: 2, value: 0)]
+        Core.ask("mandelbrot.guideSettings", station).decoded()
     }
 
     /// A worker's configuration: NetFS at start-up (FileSystem 5), the
     /// file server's station (bytes 1-2), and boot (byte 16 bit 4), so it
     /// logs on and runs its boot file at power-on.
     public static func workerCMOSSettings(fileServer station: Int = fileServer) -> [CMOSSetting] {
-        netFS(station) + [.boot]
+        Core.ask("mandelbrot.workerSettings", station).decoded()
     }
 
     /// The coordinator's: NetFS and the file server, but no boot (the
     /// network boot's for workers: it would log on as BOOT, and work).
     public static func coordinatorCMOSSettings(fileServer station: Int = fileServer) -> [CMOSSetting] {
-        netFS(station) + [CMOSSetting(byte: CMOSSetting.boot.byte, mask: CMOSSetting.boot.mask, value: 0)]
+        Core.ask("mandelbrot.coordinatorSettings", station).decoded()
     }
+}
 
-    static func netFS(_ station: Int) -> [CMOSSetting] {
-        [.fileSystem(5), CMOSSetting(byte: 1, value: UInt8(clamping: station)), CMOSSetting(byte: 2, value: 0)]
+extension MandelbrotNetwork {
+    /// The demo's guest programs, as MacArch's assembler assembled them
+    /// (media/src/mandelbrot has them).
+    public static let guestFiles = Core.ask("mandelbrot.guestFiles").value.list.map {
+        GuestFile(name: $0[0].string, type: $0[1].uint16, contents: $0[2].bytes)
     }
 }

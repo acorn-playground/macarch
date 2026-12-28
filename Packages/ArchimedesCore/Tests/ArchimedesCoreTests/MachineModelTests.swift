@@ -2,75 +2,6 @@ import Foundation
 import XCTest
 @testable import ArchimedesCore
 
-final class ARM3Tests: XCTestCase {
-    func arm3() -> CPUHarness {
-        let h = CPUHarness()
-        h.cpu.fitARM3(cache: ARM3Cache())
-        return h
-    }
-
-    func testSwapWordAndByte() {
-        let h = arm3()
-        h.bus.put(0x1000, 0x1122_3344)
-        h.cpu.r[1] = 0x1000; h.cpu.r[2] = 0xAABB_CCDD
-        h.exec([0xE100_0092 | 1 << 16 | 0 << 12]) // SWP r0, r2, [r1]
-        XCTAssertEqual(h.cpu.r[0], 0x1122_3344)
-        XCTAssertEqual(h.bus.word(0x1000), 0xAABB_CCDD)
-
-        h.cpu.r[1] = 0x1001
-        h.exec([0xE140_0092 | 1 << 16 | 3 << 12]) // SWPB r3, r2, [r1]
-        XCTAssertEqual(h.cpu.r[3], 0xCC)
-        XCTAssertEqual(h.bus.word(0x1000), 0xAABB_DDDD)
-    }
-
-    func testSwapIsUndefinedOnARM2() {
-        let h = CPUHarness()
-        h.cpu.r[1] = 0x1000
-        h.exec([0xE100_0092 | 1 << 16])
-        XCTAssertEqual(h.cpu.pc, 0x04)
-    }
-
-    func testCP15IdentityAndControl() {
-        let h = arm3()
-        h.exec([0xEE10_0F10]) // MRC p15, 0, r0, c0, c0
-        XCTAssertEqual(h.cpu.r[0], 0x4156_0300)
-        h.cpu.r[1] = 1
-        h.exec([0xEE02_1F10, 0xEE12_4F10]) // MCR c2 (cache on), MRC r4, c2
-        XCTAssertEqual(h.cpu.r[4], 1)
-        XCTAssertTrue(h.cpu.cp15!.enabled)
-    }
-
-    func testCP15IsPrivileged() {
-        let h = arm3()
-        h.cpu.setRegister(15, 0) // user mode
-        h.exec([0xEE10_0F10])
-        XCTAssertEqual(h.cpu.pc, 0x04, "MRC from user mode is undefined")
-        XCTAssertEqual(h.cpu.mode, .supervisor)
-    }
-
-    /// A cached word costs one processor cycle; a miss fetches a line.
-    func testCacheHitIsFasterThanMiss() throws {
-        var rom = [UInt8](repeating: 0, count: 4096)
-        rom[0] = 0xFE; rom[1] = 0xFF; rom[2] = 0xFF; rom[3] = 0xEA
-        var c = MachineConfiguration(model: .a3000)
-        c.cpu = .arm3
-        let m = try Machine(configuration: c, rom: ROMImage.build(parts: [rom], sources: ["synthetic"]))
-        m.powerOn()
-        let memc = m.memc
-        _ = memc.readWord(0x0380_0000, sequential: false) // leave the reset overlay
-        let cache = try XCTUnwrap(memc.cache)
-        cache.write(3, 1 << 28) // ROM area cacheable
-        cache.write(2, 1)
-        memc.cacheControlChanged()
-        func cost(_ a: UInt32) -> UInt64 { let t = memc.ticks; _ = memc.readWord(a, sequential: false); return memc.ticks - t }
-        let miss = cost(0x0380_0100), hit = cost(0x0380_0104)
-        XCTAssertEqual(hit, 1)
-        XCTAssertGreaterThan(miss, 4 * memc.sCycle)
-        cache.write(1, 0) // flush
-        XCTAssertEqual(cost(0x0380_0104), miss)
-    }
-}
-
 final class MachineModelTests: XCTestCase {
     func testConfigurationRejectsWrongMemoryAndProcessor() throws {
         var bytes = [UInt8](repeating: 0, count: 4096)
@@ -83,9 +14,9 @@ final class MachineModelTests: XCTestCase {
         c.cpu = .arm2
         XCTAssertThrowsError(try Machine(configuration: c, rom: rom))
         c = MachineConfiguration(model: .a540)
-        XCTAssertEqual(try Machine(configuration: c, rom: rom).memc.camEntries.count, 128)
+        XCTAssertEqual(try Machine(configuration: c, rom: rom).memc.mappedPages.total, 128)
         c.ramKB = 16384
-        XCTAssertEqual(try Machine(configuration: c, rom: rom).memc.camEntries.count, 512)
+        XCTAssertEqual(try Machine(configuration: c, rom: rom).memc.mappedPages.total, 512)
     }
 
     /// Snapshots written before models existed carry no model, processor or
@@ -163,46 +94,6 @@ final class MachineModelTests: XCTestCase {
         }
     }
 
-    /// The A540's MEMCs, from the databook and the A540's decoding: A7 and
-    /// A12 choose the MEMC a CAM write programs (at any page size), each
-    /// MEMC's pages lie in its own 4 MB, and a MEMC that isn't fitted
-    /// neither takes CAM writes nor answers physical accesses.
-    func testA540SlaveMEMCs() {
-        let m = MEMC(ramSize: 8 << 20, rom: [UInt8](repeating: 0, count: 4), slaveMEMCs: true)
-        XCTAssertEqual(m.memcCount, 2)
-        m.privileged = true
-        _ = m.readWord(0x0380_0000, sequential: false) // leave the reset overlay
-        m.writeWord(0x0240_0000, 0x5151_5151, sequential: false) // first slave's DRAM
-        m.writeWord(0x0200_0000, 0x4D4D_4D4D, sequential: false) // master's
-        m.setPageSize(3)
-        // Physical page 0, logical page 1 (&8000), for the first slave (A7).
-        m.writeCAM(0x0380_0000 | 1 << 15 | 1 << 7)
-        XCTAssertEqual(m.readWord(0x8000, sequential: false), 0x5151_5151)
-        XCTAssertFalse(m.abort)
-        // Logical page 2 for the second slave (A12), which isn't fitted.
-        m.writeCAM(0x0380_0000 | 2 << 15 | 1 << 12)
-        _ = m.readWord(0x1_0000, sequential: false)
-        XCTAssertTrue(m.abort, "no MEMC maps it")
-        m.abort = false
-        // Nothing answers the second slave's physical space.
-        XCTAssertEqual(m.readWord(0x0280_0000, sequential: false), 0xFFFF_FFFF)
-        XCTAssertEqual(m.readByte(0x0280_0001), 0xFF)
-        m.writeWord(0x0280_0000, 0x1234_5678, sequential: false)
-        XCTAssertEqual(m.readWord(0x0200_0000, sequential: false), 0x4D4D_4D4D, "the write went nowhere")
-        // With 4 KB pages A7 still chooses the slave.
-        m.setPageSize(0)
-        // (an even logical page: with 4 KB pages A12 is also its lowest bit)
-        m.writeCAM(0x0380_0000 | 2 << 12 | 1 << 7)
-        XCTAssertEqual(m.readWord(0x2000, sequential: false), 0x5151_5151)
-
-        // One MEMC ignores A22 and up: its physical space repeats.
-        let single = MEMC(ramSize: 4 << 20, rom: [UInt8](repeating: 0, count: 4))
-        single.privileged = true
-        _ = single.readWord(0x0380_0000, sequential: false)
-        single.writeWord(0x0200_0000, 0x0102_0304, sequential: false)
-        XCTAssertEqual(single.readWord(0x0240_0000, sequential: false), 0x0102_0304)
-    }
-
     /// RISC OS 3.11 finds the ARM3 and turns its cache on, and the same
     /// BASIC loop then runs several times faster than on an ARM2.
     func testARM3CacheOnAndFaster() throws {
@@ -223,7 +114,7 @@ final class MachineModelTests: XCTestCase {
         }
         let (arm2, _) = try loopTime(.arm2)
         let (arm3, m3) = try loopTime(.arm3)
-        XCTAssertTrue(m3.memc.cache?.enabled ?? false, "RISC OS enables the cache")
+        XCTAssertTrue(m3.memc.registers.cacheEnabled ?? false, "RISC OS enables the cache")
         XCTAssertGreaterThan(arm2, 0); XCTAssertGreaterThan(arm3, 0)
         let ratio = Double(arm2) / Double(arm3)
         XCTAssertTrue((3.0...6.0).contains(ratio), "ARM3 speed-up \(ratio) (ARM2 \(arm2) cs, ARM3 \(arm3) cs)")
@@ -265,116 +156,6 @@ final class MachineModelTests: XCTestCase {
         // Less than the clock ratio: writes and cache misses run at memory speed.
         XCTAssertTrue((1.5...2.0).contains(r2), "×2 speed-up \(r2) (\(base.loop) cs, \(x2.loop) cs)")
         XCTAssertTrue((2.2...4.0).contains(r4), "×4 speed-up \(r4) (\(base.loop) cs, \(x4.loop) cs)")
-    }
-}
-
-/// The ST506 controller driven through IOC bank 5 the way ADFS does:
-/// Specify, Seek, then Read and Write Data with each sector moved through
-/// the DACK addresses on the data request interrupt.
-final class HD63463Tests: XCTestCase {
-    var dir: String!
-
-    override func setUpWithError() throws {
-        dir = NSTemporaryDirectory() + "macarch-hdc-\(UUID().uuidString)"
-        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-    }
-
-    override func tearDownWithError() throws { try? FileManager.default.removeItem(atPath: dir) }
-
-    func machine(disc: String) throws -> Machine {
-        var bytes = [UInt8](repeating: 0, count: 4096)
-        bytes[0] = 0xFE; bytes[1] = 0xFF; bytes[2] = 0xFF; bytes[3] = 0xEA // B .
-        var c = MachineConfiguration(model: .a440)
-        c.hardDiscs = [disc]
-        let m = try Machine(configuration: c, rom: ROMImage.build(parts: [bytes], sources: ["synthetic"]))
-        m.powerOn()
-        _ = m.memc.readWord(0x0380_0000, sequential: false) // leave the reset overlay
-        return m
-    }
-
-    let base: UInt32 = 0x0335_0000
-    func write(_ m: Machine, _ reg: UInt32, _ v: UInt16) { m.memc.writeWord(base | reg, UInt32(v) << 16, sequential: false) }
-    func read(_ m: Machine, _ reg: UInt32) -> UInt16 { UInt16(truncatingIfNeeded: m.memc.readWord(base | reg, sequential: false)) }
-    func status(_ m: Machine) -> UInt8 { UInt8(read(m, 0x20) >> 8) }
-    func params(_ m: Machine, _ bytes: [UInt8]) {
-        for i in stride(from: 0, to: bytes.count, by: 2) { write(m, 0x04, UInt16(bytes[i]) << 8 | UInt16(i + 1 < bytes.count ? bytes[i + 1] : 0)) }
-    }
-    func results(_ m: Machine, _ n: Int) -> [UInt8] {
-        (0..<(n + 1) / 2).flatMap { _ -> [UInt8] in let w = read(m, 0x24); return [UInt8(w >> 8), UInt8(w & 0xFF)] }
-    }
-    func command(_ m: Machine, _ c: UInt8) { write(m, 0x00, UInt16(c)) }
-    var irq: (Machine) -> Bool = { $0.ioc.irqBStatus & IOC.irqBHardDisc != 0 }
-
-    /// Runs until the interrupt line rises (or a time limit passes).
-    func waitForIRQ(_ m: Machine) {
-        for _ in 0..<1000 where !irq(m) { m.run(seconds: 0.0005) }
-    }
-
-    func specifyAndSeek(_ m: Machine, cylinder: UInt16) {
-        // OM0 OM1(DMA, PSK) OM2 CUL(units 1,2) NCH NCL NH NS SH/RL gaps...
-        params(m, [0x00, 0x80, 0x1F, 0x06, 0x02, 0x66, 3, 31, 0x01, 0, 0, 0, 0, 0, 0, 0])
-        command(m, 0xE8)
-        command(m, 0x08)
-        params(m, [1, 0, UInt8(cylinder >> 8), UInt8(cylinder & 0xFF)])
-        command(m, 0xC0)
-        XCTAssertEqual(status(m) & 0x30, 0x30, "seek: command end and seek end")
-        XCTAssertTrue(irq(m))
-        command(m, 0x08)
-        XCTAssertFalse(irq(m), "recall clears the interrupt")
-    }
-
-    func testReadAndWriteSectorsThroughDACK() throws {
-        let path = dir + "/disc.hdf"
-        let g = HardDiscGeometry(cylinders: 615, heads: 4)
-        let img = try HardDiscImage.create(path: path, geometry: g)
-        // Cylinder 10, head 2, sectors 31 and (next head) 0.
-        img.write(cylinder: 10, head: 2, sector: 31, (0..<256).map { UInt8($0) })
-        img.write(cylinder: 10, head: 3, sector: 0, (0..<256).map { UInt8(255 - $0) })
-        let m = try machine(disc: path)
-        specifyAndSeek(m, cylinder: 10)
-
-        params(m, [1, 2, 0, 10, 2, 31, 0, 2]) // US PHA LCA LHA LSA SCNT=2
-        command(m, 0x40)
-        var got: [[UInt8]] = []
-        for _ in 0..<2 {
-            waitForIRQ(m)
-            XCTAssertEqual(status(m) & 0x80, 0x80, "busy during transfer")
-            got.append((0..<128).flatMap { _ -> [UInt8] in let w = read(m, 0x08); return [UInt8(w & 0xFF), UInt8(w >> 8)] })
-        }
-        waitForIRQ(m)
-        XCTAssertEqual(status(m) & 0xA4, 0x20, "command end, not busy, no error")
-        XCTAssertEqual(got[0], (0..<256).map { UInt8($0) })
-        XCTAssertEqual(got[1], (0..<256).map { UInt8(255 - $0) })
-        XCTAssertEqual(results(m, 10), [0, 0, 1, 3, 0, 10, 3, 1, 0, 0], "results: next sector, count 0")
-        command(m, 0x08)
-
-        params(m, [1, 0, 0, 10, 0, 5, 0, 1])
-        command(m, 0x87)
-        waitForIRQ(m)
-        for i in 0..<128 { write(m, 0x28, UInt16(i * 2) | UInt16(i * 2 + 1) << 8) }
-        waitForIRQ(m)
-        XCTAssertEqual(status(m) & 0xA4, 0x20)
-        XCTAssertEqual(img.read(cylinder: 10, head: 0, sector: 5), (0..<256).map { UInt8($0 & 0xFF) })
-    }
-
-    func testErrors() throws {
-        let path = dir + "/disc.hdf"
-        try HardDiscImage.create(path: path, geometry: HardDiscGeometry(cylinders: 615, heads: 4))
-        let m = try machine(disc: path)
-        params(m, [1, 0, 0, 0])
-        command(m, 0xC0)
-        XCTAssertEqual(results(m, 2), [0, 0x10], "commands before Specify: not specified")
-        command(m, 0x08)
-        specifyAndSeek(m, cylinder: 0)
-        params(m, [2, 0])
-        command(m, 0x28)
-        XCTAssertEqual(results(m, 2), [0, 0x20], "unit 2 has no drive: not ready")
-        command(m, 0x08)
-        params(m, [1, 0, 0x03, 0x00, 0, 0, 0, 1]) // cylinder 768: beyond the drive
-        command(m, 0x40)
-        waitForIRQ(m)
-        XCTAssertEqual(status(m) & 0x24, 0x24, "abnormal end")
-        XCTAssertEqual(results(m, 2), [0, 0x58], "ID not found")
     }
 }
 
@@ -423,7 +204,7 @@ final class HardDiscROMTests: XCTestCase {
             m.run(seconds: 30)
             XCTAssertTrue(m.recentText.contains("Bytes free &01317200"), "\(rom): \(m.recentText.suffix(300))")
             var same = true
-            for i in stride(from: 0, to: 0x20000, by: 251) where m.memc.debugRead(0x10000 + UInt32(i), space: .logical) != m.memc.rom[i] { same = false; break }
+            for i in stride(from: 0, to: 0x20000, by: 251) where m.memc.debugRead(0x10000 + UInt32(i), space: .logical) != m.rom.data[i] { same = false; break }
             XCTAssertTrue(same, "\(rom): file read back differs from what was saved")
             ran += 1
         }
@@ -463,7 +244,7 @@ final class ModelSnapshotTests: XCTestCase {
         XCTAssertEqual(a.cpu.instructionCount, b.cpu.instructionCount)
         let sa = a.stateSections(), sb = b.stateSections()
         for ((ta, da), (_, db)) in zip(sa, sb) { XCTAssertEqual(da, db, "section \(ta) differs") }
-        XCTAssertTrue(a.memc.cache?.enabled ?? false)
+        XCTAssertTrue(a.memc.registers.cacheEnabled ?? false)
         XCTAssertEqual(try Snapshot.header(of: snap).hardDiscs?.first?.path, path)
     }
 }
@@ -495,7 +276,7 @@ final class NewIOTests: XCTestCase {
     }
 
     func readBack(_ m: Machine, at address: UInt32, length: Int) -> Bool {
-        stride(from: 0, to: length, by: 61).allSatisfy { m.memc.debugRead(address + UInt32($0), space: .logical) == m.memc.rom[$0] }
+        stride(from: 0, to: length, by: 61).allSatisfy { m.memc.debugRead(address + UInt32($0), space: .logical) == m.rom.data[$0] }
     }
 
     /// The floppy (765 core: Read ID at the right data rate, DMA through
@@ -534,7 +315,7 @@ final class NewIOTests: XCTestCase {
         XCTAssertTrue(m.recentText.contains("RISC OS 1024K"))
         XCTAssertTrue(m.recentText.contains(":0"), "floppy drive icon")
         XCTAssertTrue(m.cpu.hasSWP)
-        XCTAssertNil(m.cpu.cp15)
+        XCTAssertFalse(m.cpu.hasCache)
     }
 
     /// Mid-way through a floppy read, a snapshot restores and runs on
@@ -549,19 +330,6 @@ final class NewIOTests: XCTestCase {
         let b = try Machine.restore(snapshot: snap, rom: a.rom) { _ in a.fdc.drives[0].disc }
         a.run(seconds: 3); b.run(seconds: 3)
         for ((t, x), (_, y)) in zip(a.stateSections(), b.stateSections()) { XCTAssertEqual(x, y, "section \(t) differs") }
-    }
-}
-
-final class VIDCClockTests: XCTestCase {
-    /// The IOEB's 25.175 MHz clock makes the same line shorter.
-    func testLineTimeFollowsBaseClock() throws {
-        let m = try syntheticMachine()
-        let v = m.vidc
-        v.writeRegister(0x8000_0000 | (511 << 14)) // HCR: 1024 pixels
-        v.writeRegister(0xE000_0003)                 // control: 24 MHz pixel rate (divider 1)
-        XCTAssertEqual(v.lineTicks, 1024)
-        v.baseClockHz = 25_175_000
-        XCTAssertEqual(v.lineTicks, 1024 * 24_000_000 / 25_175_000)
     }
 }
 

@@ -1,3 +1,4 @@
+import CArc
 import Foundation
 
 // What's been on a network's line, as frames: each station's symbols
@@ -56,149 +57,53 @@ public struct EconetFrame: Sendable, Equatable, Codable, Identifiable {
     public var payload: ArraySlice<UInt8> { bytes.count > 4 ? bytes[4...] : [] }
 
     /// What a port's for, where it's a well-known one.
-    public static func portName(_ port: UInt8) -> String? {
-        switch port {
-        case 0x00: "immediate operation"
-        case 0x90: "file server reply"
-        case 0x91...0x98: "file server data"
-        case 0x99: "file server command"
-        case 0x9C: "bridge"
-        case 0x9E: "printer server reply"
-        case 0x9F: "printer server enquiry"
-        case 0xB0: "find server"
-        case 0xD1: "printer data"
-        case 0xD2: "TCP/IP"
-        default: nil
-        }
-    }
+    public static func portName(_ port: UInt8) -> String? { Core.ask("names.port", Int(port)).optional?.string }
 
     /// A one-line description, as the inspector lists it.
-    public var summary: String {
-        switch kind {
-        case .scout, .broadcast:
-            let portText = port.map { p in Self.portName(p).map { "port &\(hex(p)) (\($0))" } ?? "port &\(hex(p))" } ?? ""
-            return (kind == .broadcast ? "Broadcast" : "Scout") + " · control &\(control.map(hex) ?? "?") · " + portText
-        case .acknowledgement:
-            return "Acknowledgement"
-        case .data:
-            return "Data · \(payload.count) byte\(payload.count == 1 ? "" : "s")"
-        case .unknown:
-            return "\(bytes.count) bytes"
-        }
-    }
-
-    private func hex(_ value: UInt8) -> String { String(format: "%02X", value) }
+    public var summary: String { Core.ask("names.frame", wire).value.string }
 }
 
 /// Builds frames from the line's symbols (see EconetLine.observer).
 public final class EconetTrace {
     /// The most frames kept.
     public let capacity: Int
-    public private(set) var frames: [EconetFrame] = []
+    private let handle: OpaquePointer
+    public var frames: [EconetFrame] { frames(after: nil) }
     /// Every frame ever assembled (the next one's id).
-    public private(set) var count = 0
+    public var count: Int { Int(arc_trace_count(handle)) }
     /// Collecting, or not (frames in progress still finish).
-    public var recording = true
-
-    private struct Building {
-        var start: UInt64
-        var bytes: [UInt8] = []
-        var checks = 0
-        var collided = false
+    public var recording = true {
+        didSet { arc_trace_set_recording(handle, recording) }
     }
-    private var building: [UInt8: Building] = [:]
-    /// Scouts whose data frame hasn't been seen yet, by (from, to).
-    private var awaitingData: [UInt16: Int] = [:]
-    /// The latest transaction between two stations (either way round).
-    private var latest: [UInt16: Int] = [:]
-    private var transactions = 0
-
-    /// The longest a data frame follows its scout's acknowledgement by:
-    /// 2 ms (it's well under 1 ms; a retry is centiseconds later).
-    static let turnaround: UInt64 = 48_000
 
     public init(capacity: Int = 4096) {
         self.capacity = capacity
+        handle = arc_trace_new(capacity)
     }
 
-    public func clear() {
-        frames.removeAll()
-        building.removeAll()
-        awaitingData.removeAll()
-        latest.removeAll()
-    }
+    deinit { arc_trace_free(handle) }
 
-    public func observe(_ event: EconetLineEvent) {
-        let station = event.station
-        if event.collided {
-            building[station]?.collided = true
-        }
-        switch event.symbol {
-        case .flag:
-            if let frame = building.removeValue(forKey: station), !frame.bytes.isEmpty {
-                finish(frame, station: station, end: event.time,
-                       status: frame.collided ? .collided : frame.checks >= 2 ? .valid : .aborted)
-            }
-        case .byte(let byte):
-            if building[station] == nil { building[station] = Building(start: event.time) }
-            building[station]?.bytes.append(byte)
-        case .check:
-            building[station]?.checks += 1
-        case .abort, .garbage:
-            if let frame = building.removeValue(forKey: station), !frame.bytes.isEmpty {
-                finish(frame, station: station, end: event.time, status: event.symbol == .garbage ? .collided : .aborted)
-            }
-        }
-    }
+    public func clear() { arc_trace_clear(handle) }
 
-    private func finish(_ built: Building, station: UInt8, end: UInt64, status: EconetFrame.Status) {
-        guard recording else { return }
-        var frame = EconetFrame(id: count, start: built.start, end: end, transmitter: station, bytes: built.bytes, status: status)
-        count += 1
-        classify(&frame)
-        frames.append(frame)
-        if frames.count > capacity {
-            frames.removeFirst(frames.count - capacity)
-        }
-    }
-
-    /// Reads it as the four-way handshake: an acknowledgement is four
-    /// bytes; a frame from a station whose scout to the same place was
-    /// acknowledged is its data; otherwise it's a scout.
-    private func classify(_ frame: inout EconetFrame) {
-        guard frame.status == .valid, frame.bytes.count >= 4, let to = frame.destinationStation,
-              let from = frame.sourceStation else { return }
-        let pair = UInt16(from) << 8 | UInt16(to)
-        let either = UInt16(min(from, to)) << 8 | UInt16(max(from, to))
-        if to == 0xFF {
-            frame.kind = .broadcast
-            transactions += 1
-            frame.transaction = transactions
-        } else if frame.bytes.count == 4 {
-            frame.kind = .acknowledgement
-            frame.transaction = latest[either]
-        } else if let transaction = awaitingData[pair], let last = frames.last, last.transaction == transaction,
-                  last.kind == .acknowledgement, frame.start < last.end + Self.turnaround {
-            // (The data comes straight after its scout's acknowledgement:
-            // a frame later than that is the sender trying again, with a
-            // new scout, because its data was lost.)
-            frame.kind = .data
-            frame.transaction = transaction
-            awaitingData[pair] = nil
-        } else {
-            frame.kind = .scout
-            transactions += 1
-            frame.transaction = transactions
-            awaitingData[pair] = transactions
-            latest[either] = transactions
-            // Immediate operations' scouts carry their data.
-            if frame.bytes.count > 5 && frame.bytes[5] == 0 { awaitingData[pair] = nil }
-        }
-    }
+    public func observe(_ event: EconetLineEvent) { arc_trace_observe(handle, event.core) }
 
     /// Frames after `id` (all, if nil), newest last, at most `limit`.
     public func frames(after id: Int?, limit: Int = .max) -> [EconetFrame] {
-        let newer = id.map { last in frames.filter { $0.id > last } } ?? frames
-        return Array(newer.suffix(limit))
+        try! arc_trace_frames(handle, Int64(id ?? -1), limit).take().value.list.map(EconetFrame.init(wire:))
+    }
+}
+
+extension EconetFrame {
+    init(wire f: Value) {
+        self.init(id: f["id"]!.int, start: f["start"]!.uint64, end: f["end"]!.uint64, transmitter: f["transmitter"]!.uint8,
+                  bytes: f["bytes"]!.bytes, status: Status(rawValue: f["status"]!.string)!, kind: Kind(rawValue: f["kind"]!.string)!,
+                  transaction: f["transaction"]?.int)
+    }
+
+    var wire: Any {
+        var f: [String: Any] = ["id": id, "start": start, "end": end, "transmitter": Int(transmitter), "bytes": bytes.data,
+                                "status": status.rawValue, "kind": kind.rawValue]
+        f["transaction"] = transaction
+        return f
     }
 }

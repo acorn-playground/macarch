@@ -14,6 +14,8 @@ cd "$(dirname "$0")/../.."
 if [ -n "$UNIVERSAL" ]; then
     ARCHS="--arch arm64 --arch x86_64"
 fi
+# The core, in Rust (for both architectures, with UNIVERSAL).
+scripts/build-core.sh
 swift build -c release $ARCHS --product MacArch
 swift build -c release $ARCHS --product macarch-mcp
 swift build -c release $ARCHS --product macarch-cli
@@ -34,6 +36,8 @@ xcrun actool "$PWD/Apps/MacArch/Resources/AppIcon.icon" --compile "$PWD/$APP/Con
 rm -f build/AppIcon-partial.plist
 # The release notes, for Help > What's New.
 cp WHATSNEW.md "$APP/Contents/Resources/WhatsNew.md"
+# The licences of the Rust crates in the core.
+cp "Licences/Rust crates.txt" "$APP/Contents/Resources/"
 # Acorn's Level 4 File Server (Release 3's "Level 4" disc), which network templates' file servers are built from.
 cp Apps/MacArch/Resources/Level4.adf "$APP/Contents/Resources/Level4.adf"
 # ArcLibre, the free RISC OS ROM, with its licences, so MacArch works without one of Acorn's.

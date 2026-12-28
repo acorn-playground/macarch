@@ -74,7 +74,7 @@ let debugTools: [Tool] = [
          description: "The memory map (for peek/poke's space) and MEMC's current settings: page size, mapped pages, video and sound buffers.",
          schema: schema([:]), run: { s, _ in
              let m = try s.require()
-             let mm = m.memc
+             let mm = m.memc.registers, mapped = m.memc.mappedPages
              var lines = [
                  "logical      &0000000-&1FFFFFF  RAM mapped through MEMC's page table (the CPU's view)",
                  String(format: "physical     &2000000-&%07X  physical RAM (%d KB); as space physical, offsets from 0", 0x0200_0000 + mm.ramSize - 1, mm.ramSize / 1024),
@@ -82,7 +82,7 @@ let debugTools: [Tool] = [
                  "vidc/memc    &3400000-&37FFFFF  write-only registers",
                  String(format: "rom          &3800000-&3FFFFFF  RISC OS ROM (%d KB)", mm.romSize / 1024),
              ]
-             lines.append("MEMC: \(4 << Int(mm.pageSizeCode)) KB pages, \(mm.mappedPages.mapped) of \(mm.mappedPages.total) mapped, ROM overlay \(mm.romOverlay ? "on" : "off")")
+             lines.append("MEMC: \(4 << Int(mm.pageSizeCode)) KB pages, \(mapped.mapped) of \(mapped.total) mapped, ROM overlay \(mm.romOverlay ? "on" : "off")")
              lines.append(String(format: "video: Vstart &%X Vend &%X Vinit &%X; sound: Sstart &%X SendN &%X", mm.vstart, mm.vend, mm.vinit, mm.sstart, mm.sendNext))
              return ToolOutput(lines.joined(separator: "\n"))
          }),

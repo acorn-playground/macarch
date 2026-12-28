@@ -16,7 +16,6 @@ final class ArcLibreTests: XCTestCase {
             XCTAssertTrue(rom.versionString.hasPrefix("ArcLibre 0.10.0 ("), rom.versionString)
             XCTAssertEqual(rom.data.count, size)
             XCTAssertEqual(ROMImporter.known[rom.sha256]?.title, "ArcLibre 0.10.0", "the bundled ArcLibre is a known ROM")
-            XCTAssertTrue(ROMImporter.hasVersion(rom))
             XCTAssertNotNil(ROMImporter.recognise([rom.data], sources: [path]), "it can be added as a ROM file")
         }
     }
@@ -150,19 +149,6 @@ final class ArcLibreTests: XCTestCase {
 /// 4 MB ROMs: MEMC's high ROM space is 8 MB and the sockets are wired for
 /// 4 MB, so a ROM that size is all there at &3800000, and mirrored once.
 final class FourMegabyteROMTests: XCTestCase {
-    func testTheWholeROMIsMapped() throws {
-        var image = (0..<(4 << 20)).map { UInt8(truncatingIfNeeded: $0 >> 12) }
-        image.replaceSubrange(0..<4, with: [0x10, 0x00, 0x00, 0xEA])
-        let memc = MEMC(ramSize: 1 << 20, rom: image)
-        XCTAssertEqual(memc.romSize, 4 << 20)
-        for offset in [0, 0x1F_F000, 0x20_0000, 0x3F_F000] {
-            let expected = memc.romWord(UInt32(offset))
-            XCTAssertEqual(UInt8(truncatingIfNeeded: expected >> 8), UInt8(truncatingIfNeeded: offset >> 12), "&\(String(offset, radix: 16)) is its own")
-            XCTAssertEqual(memc.romWord(UInt32(0x0380_0000 + offset)), expected)
-            XCTAssertEqual(memc.romWord(UInt32(0x03C0_0000 + offset)), expected, "mirrored above &3C00000")
-        }
-    }
-
     /// RISC OS 3.11 and ArcLibre each start the desktop from a 4 MB ROM
     /// with something after them, from a CMOS reset. (3.11's self-test takes
     /// half a minute longer then, so Delete is held through it.)

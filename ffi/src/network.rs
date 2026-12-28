@@ -379,11 +379,49 @@ struct WireReceived {
     ticks: u64,
 }
 
+/// (Its fields are written out, not flattened: property lists mark an optional
+/// one that isn't directly in a struct.)
 #[derive(Serialize)]
-struct WireWorker<'a> {
-    #[serde(flatten)]
-    worker: &'a Worker,
+#[serde(rename_all = "camelCase")]
+struct WireWorker {
+    station: u8,
+    registered: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    current: Option<TileEpoch>,
+    sent: bool,
+    assigned_at: u64,
+    last_heard: u64,
+    stalled: bool,
+    tiles: i64,
+    pixels: i64,
+    iterations: i64,
+    bytes: i64,
+    results_sent: i64,
+    duplicates: i64,
+    stale: i64,
     state: WorkerState,
+}
+
+impl From<&Worker> for WireWorker {
+    fn from(w: &Worker) -> Self {
+        WireWorker {
+            station: w.station,
+            registered: w.registered,
+            current: w.current,
+            sent: w.sent,
+            assigned_at: w.assigned_at,
+            last_heard: w.last_heard,
+            stalled: w.stalled,
+            tiles: w.tiles,
+            pixels: w.pixels,
+            iterations: w.iterations,
+            bytes: w.bytes,
+            results_sent: w.results_sent,
+            duplicates: w.duplicates,
+            stale: w.stale,
+            state: w.state(),
+        }
+    }
 }
 
 /// All it knows but the picture.
@@ -395,7 +433,7 @@ struct ObserverState<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     run_id: Option<u32>,
     max_iterations: i64,
-    workers: Vec<WireWorker<'a>>,
+    workers: Vec<WireWorker>,
     assignments: Vec<&'a Assignment>,
     received: Vec<(TileEpoch, WireReceived)>,
     accepted: Vec<(i64, Accepted)>,
@@ -458,7 +496,7 @@ pub unsafe extern "C" fn arc_observer_state(o: *const MandelbrotObserver) -> Arc
         coordinator: o.coordinator,
         run_id: o.run_id,
         max_iterations: o.max_iterations,
-        workers: o.workers.values().map(|worker| WireWorker { worker, state: worker.state() }).collect(),
+        workers: o.workers.values().map(WireWorker::from).collect(),
         assignments: o.assignments.values().collect(),
         received: received.collect(),
         accepted: o.accepted.iter().map(|(tile, a)| (*tile, *a)).collect(),

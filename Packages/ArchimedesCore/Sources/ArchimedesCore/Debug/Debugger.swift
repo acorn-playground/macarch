@@ -1,3 +1,4 @@
+import CArc
 import Foundation
 
 /// The debugger: breakpoints on execute, read or write (ranges, conditions,
@@ -124,429 +125,158 @@ public final class Debugger {
         public var text: String
     }
 
-    unowned let machine: Machine
-    var cpu: ARM2<MEMC> { machine.cpu }
+    private unowned let machine: Machine
+    private let core: MachineCore
+    init(_ machine: Machine) {
+        self.machine = machine
+        core = machine.core
+    }
 
-    public private(set) var breakpoints: [Breakpoint] = []
-    var nextID = 1
-    var compiled: [Int: DebugExpression] = [:]
-    var executeKinds = false, dataKinds = false
+    private func call(_ name: String, _ args: Any...) throws -> Reply {
+        try Core.with(args) { arc_machine_call(core.handle, "debugger." + name, $0, $1) }
+    }
 
-    public private(set) var stopReason: StopReason?
+    private func ask(_ name: String, _ args: Any...) -> Reply {
+        try! Core.with(args) { arc_machine_call(core.handle, "debugger." + name, $0, $1) }
+    }
+
+    private var state: Value { ask("state").value }
+
+    public var breakpoints: [Breakpoint] { ask("breakpoints").decoded() }
+
+    public var stopReason: StopReason? { core.status.has_debugger ? state["stopReason"].map(StopReason.init(wire:)) : nil }
     /// Counts stops, so watchers can tell a new stop from the same one.
-    public private(set) var stopCount = 0
-    public var isStopped: Bool { stopReason != nil }
+    public var stopCount: Int { Int(core.status.stop_count) }
+    public var isStopped: Bool { core.status.stopped }
     /// A step or run-to command is under way (the UI's begin).
-    public var isRunningCommand: Bool { command != nil || basicIfCreated?.isStepping == true }
+    public var isRunningCommand: Bool { state["isRunningCommand"]!.bool }
 
-    var command: RunCommand?
-    var armMode: UInt32 = 0
-    var stepTarget: UInt32 = 0
-    var instructionsSinceArm = 0
-    /// The first instruction after a resume does not re-hit its breakpoint.
-    var resumeAddress: UInt32?
-    var pendingDataStop: StopReason?
-    var videoEvent: StopReason?
-
-    public private(set) var log: [LogEntry] = []
+    public var log: [LogEntry] { ask("log").value.list.map { LogEntry(ticks: $0["ticks"]!.uint64, text: $0["text"]!.string) } }
     /// Entries ever logged (the log keeps the latest), so watchers can tell what's new.
-    public private(set) var logTotal = 0
+    public var logTotal: Int { state["logTotal"]!.int }
     public static let logLimit = 1000
 
-    public private(set) var trace: RingBuffer<TraceEntry>?
-    public var traceCapacity: Int { trace?.capacity ?? 0 }
+    /// The instruction trace's latest entries.
+    public struct Trace {
+        fileprivate let debugger: Debugger
+        public let capacity: Int
 
-    public private(set) var symbols = SymbolTable.builtIn
-    public private(set) var loadedSymbols = SymbolTable()
+        public func last(_ n: Int) -> [TraceEntry] {
+            debugger.ask("trace", n).optional?.list.map(TraceEntry.init(wire:)) ?? []
+        }
+        public var elements: [TraceEntry] { last(capacity) }
+        public var count: Int { elements.count }
+    }
 
-    public private(set) var profiler: Profiler?
-    public private(set) var profiling = false
+    public var trace: Trace? { traceCapacity > 0 ? Trace(debugger: self, capacity: traceCapacity) : nil }
+    public var traceCapacity: Int { state["traceCapacity"]!.int }
 
-    /// While rewinding, every executed instruction and data access goes here
-    /// instead of to breakpoints, the trace or the profiler.
-    var replayObserver: ((ReplayEvent) -> Void)?
-    /// Forces the hooks on (reverse search).
-    var forceHooks = false
+    public var symbols: SymbolTable { SymbolTable(owning: arc_machine_symbols(core.handle, false)!) }
+    public var loadedSymbols: SymbolTable { SymbolTable(owning: arc_machine_symbols(core.handle, true)!) }
 
-    private var basicIfCreated: BasicDebugger?
+    public var profiler: Profiler? { ask("profiler").optional.map { Profiler(core, totals: $0) } }
+    public var profiling: Bool { state["profiling"]!.bool }
     /// BASIC programs' breakpoints, steps and errors (created when first used).
-    public var basic: BasicDebugger {
-        if let b = basicIfCreated { return b }
-        let b = BasicDebugger(debugger: self)
-        basicIfCreated = b
-        return b
-    }
-    /// The instructions BASIC's hooks are on (unaligned, so never, when off).
-    var basicHooks: (UInt32, UInt32) = (1, 1)
-
-    init(machine: Machine) { self.machine = machine }
-
-    // MARK: Hooks
-
-    /// Turns the CPU's (and VIDC's) calls into the debugger on only when needed.
-    func updateHooks() {
-        basicHooks = basicIfCreated?.hooks ?? (1, 1)
-        let any = breakpoints.contains { $0.enabled } || command != nil || trace != nil || profiling || forceHooks
-            || basicHooks.0 != 1
-        executeKinds = breakpoints.contains { $0.enabled && $0.kind.contains(.execute) }
-        dataKinds = breakpoints.contains { $0.enabled && !$0.kind.intersection(.access).isEmpty }
-        cpu.debugHooks = any
-        let video = command == .nextFrame || command == .nextScanline || profiling
-        machine.vidc.debugLineHook = video ? { [unowned self] line in self.videoLine(line) } : nil
-    }
+    public private(set) lazy var basic = BasicDebugger(core, debugger: self)
 
     // MARK: Breakpoints
 
     @discardableResult
     public func addBreakpoint(_ b: Breakpoint) throws -> Breakpoint {
-        var b = b
-        b.id = nextID
-        nextID += 1
-        if let c = b.condition { compiled[b.id] = try DebugExpression(c) }
-        if let m = b.logMessage { try validateLog(m) }
-        breakpoints.append(b)
-        updateHooks()
-        return b
+        var added = b
+        added.id = try call("add", Args.fields(b)).value.int
+        return added
     }
 
-    public func updateBreakpoint(_ b: Breakpoint) throws {
-        guard let i = breakpoints.firstIndex(where: { $0.id == b.id }) else { return }
-        if let c = b.condition { compiled[b.id] = try DebugExpression(c) } else { compiled[b.id] = nil }
-        breakpoints[i] = b
-        updateHooks()
-    }
+    public func updateBreakpoint(_ b: Breakpoint) throws { _ = try call("update", Args.fields(b)) }
 
     @discardableResult
-    public func removeBreakpoint(_ id: Int) -> Bool {
-        guard let i = breakpoints.firstIndex(where: { $0.id == id }) else { return false }
-        breakpoints.remove(at: i)
-        compiled[id] = nil
-        updateHooks()
-        return true
-    }
+    public func removeBreakpoint(_ id: Int) -> Bool { ask("remove", id).value.bool }
 
-    public func removeAllBreakpoints() {
-        breakpoints.removeAll()
-        compiled.removeAll()
-        updateHooks()
-    }
+    public func removeAllBreakpoints() { _ = ask("removeAll") }
 
     /// Adds or removes a plain execute breakpoint at `address`.
-    public func toggleBreakpoint(at address: UInt32) {
-        if let b = breakpoints.first(where: { $0.kind == .execute && $0.start == address && $0.end == address && $0.condition == nil && $0.logMessage == nil }) {
-            removeBreakpoint(b.id)
-        } else {
-            _ = try? addBreakpoint(Breakpoint(id: 0, kind: .execute, start: address & ~3))
-        }
-    }
-
-    func validateLog(_ m: String) throws {
-        var rest = Substring(m)
-        while let open = rest.firstIndex(of: "{") {
-            guard let close = rest[open...].firstIndex(of: "}") else { break }
-            _ = try DebugExpression(String(rest[rest.index(after: open)..<close]))
-            rest = rest[rest.index(after: close)...]
-        }
-    }
-
-    /// Breakpoints of `kind` that fire at `address` now (counting hits).
-    func check(_ address: UInt32, _ kind: Breakpoint.Kind) -> StopReason? {
-        var stop: StopReason?
-        let mode = cpu.psr & 3
-        for i in breakpoints.indices {
-            let b = breakpoints[i]
-            guard b.enabled, !b.kind.intersection(kind).isEmpty, b.covers(address) else { continue }
-            if let m = b.mode, m.rawValue != mode { continue }
-            if let c = compiled[b.id] { guard ((try? c.evaluate(context)) ?? 0) != 0 else { continue } }
-            breakpoints[i].hitCount += 1
-            if let t = b.hitTarget, breakpoints[i].hitCount < t { continue }
-            if let m = b.logMessage {
-                appendLog(interpolate(m))
-                continue
-            }
-            if stop == nil { stop = .breakpoint(id: b.id, address: address, kind: kind) }
-        }
-        return stop
-    }
+    public func toggleBreakpoint(at address: UInt32) { _ = ask("toggle", Int(address)) }
 
     /// Replaces {expr} with its value (&hex), or {expr?} if it fails.
-    public func interpolate(_ m: String) -> String {
-        var out = ""
-        var rest = Substring(m)
-        while let open = rest.firstIndex(of: "{"), let close = rest[open...].firstIndex(of: "}") {
-            out += rest[..<open]
-            let src = String(rest[rest.index(after: open)..<close])
-            if let e = try? DebugExpression(src), let v = try? e.evaluate(context) {
-                out += String(format: "&%X", UInt32(truncatingIfNeeded: v))
-            } else {
-                out += "{\(src)?}"
-            }
-            rest = rest[rest.index(after: close)...]
-        }
-        return out + rest
-    }
+    public func interpolate(_ m: String) -> String { ask("interpolate", m).value.string }
 
-    func appendLog(_ s: String) {
-        log.append(LogEntry(ticks: machine.ticks, text: s))
-        logTotal += 1
-        if log.count > Self.logLimit { log.removeFirst(log.count - Self.logLimit) }
-    }
-
-    public func clearLog() { log.removeAll() }
+    public func clearLog() { _ = ask("clearLog") }
 
     // MARK: Stops and commands
 
-    public func resume() {
-        basicIfCreated?.resumed()
-        stopReason = nil
-        pendingDataStop = nil
-        videoEvent = nil
-        resumeAddress = cpu.pc
-    }
+    public func resume() { _ = ask("resume") }
 
-    public func requestStop() { stop(.requested) }
-
-    func stop(_ r: StopReason) {
-        guard stopReason == nil else { return }
-        stopReason = r
-        stopCount += 1
-        command = nil
-        if basicIfCreated?.isStepping == true { basicIfCreated?.stopped() }
-        machine.memc.stopAt = 0 // end the current CPU slice
-        updateHooks()
-    }
+    public func requestStop() { _ = ask("requestStop") }
 
     /// Starts a command and returns; the machine stops when it completes
     /// (the app's emulation thread keeps running it).
-    public func begin(_ c: RunCommand) {
-        resume()
-        arm(c)
-    }
-
-    func arm(_ c: RunCommand) {
-        armMode = cpu.psr & 3
-        instructionsSinceArm = 0
-        command = c
-        switch c {
-        case .stepOver:
-            let i = machine.memc.debugReadWord(cpu.pc, space: .logical) ?? 0
-            // BL, or SWI (which runs the OS before returning to pc+4).
-            if i & 0x0F00_0000 == 0x0B00_0000 || i & 0x0F00_0000 == 0x0F00_0000 {
-                stepTarget = (cpu.pc &+ 4) & ARM2<MEMC>.pcMask
-            } else {
-                command = .stepInstruction
-            }
-        case .stepOut:
-            stepTarget = cpu.r[14] & ARM2<MEMC>.pcMask
-        case .runToAddress(let a):
-            stepTarget = a & ARM2<MEMC>.pcMask
-        default:
-            break
-        }
-        updateHooks()
-    }
+    public func begin(_ c: RunCommand) { _ = ask("begin", c.wire) }
 
     /// Starts a BASIC step (from anywhere but a BASIC stop, to the next
     /// statement: Pause in BASIC) and returns.
-    public func begin(basic step: BasicStep) {
-        let origin = basic.origin
-        resume()
-        basic.arm(step, from: origin)
-    }
+    public func begin(basic step: BasicStep) { _ = ask("beginBasic", step.rawValue) }
 
     /// Runs a BASIC step until it stops the machine or `maxTicks` pass.
     @discardableResult
     public func run(basic step: BasicStep, maxTicks: UInt64, advance: (UInt64) -> Void) -> StopReason? {
-        let origin = basic.origin
-        resume()
-        basic.arm(step, from: origin)
-        defer { basic.disarm() }
-        var remaining = maxTicks
-        while stopReason == nil && remaining > 0 {
-            let slice = min(remaining, 240_000)
-            let start = machine.ticks
-            advance(slice)
-            let used = machine.ticks &- start
-            remaining = used >= remaining ? 0 : remaining - max(used, 1)
-        }
-        return stopReason
+        begin(basic: step)
+        return finish(maxTicks: maxTicks, advance: advance)
     }
 
     /// Runs `c` until it stops the machine or `maxTicks` pass (tools).
     /// `advance` runs the machine (keeping rewind and the display current).
     @discardableResult
     public func run(_ c: RunCommand, maxTicks: UInt64, advance: (UInt64) -> Void) -> StopReason? {
-        resume()
-        arm(c)
-        defer { if stopReason == nil { command = nil; updateHooks() } }
-        var remaining = maxTicks
-        while stopReason == nil && remaining > 0 {
-            let slice = min(remaining, 240_000)
-            let start = machine.ticks
-            advance(slice)
-            let used = machine.ticks &- start
-            remaining = used >= remaining ? 0 : remaining - max(used, 1)
-        }
-        return stopReason
-    }
-
-    // MARK: CPU callbacks
-
-    /// Before the instruction at `pc` runs. True stops the machine there.
-    @inline(__always)
-    func beforeExecute(_ pc: UInt32) -> Bool {
-        if let observe = replayObserver { observe(.execute(pc, machine.ticks)); return false }
-        if trace != nil { record(pc) }
-        if let v = videoEvent { videoEvent = nil; stop(v); return true }
-        if (pc == basicHooks.0 || pc == basicHooks.1) && resumeAddress != pc {
-            basic.executing(pc)
-            if stopReason != nil { return true }
-        }
-        if let c = command, instructionsSinceArm > 0 {
-            let mode = cpu.psr & 3
-            switch c {
-            case .stepInstruction: stop(.stepped); return true
-            case .stepOver, .runToAddress:
-                if pc == stepTarget && mode == armMode { stop(.stepped); return true }
-            case .stepOut:
-                if (pc == stepTarget && mode == armMode) || ((armMode == 1 || armMode == 2) && mode != armMode) { stop(.stepped); return true }
-            default: break
-            }
-        }
-        if executeKinds {
-            if resumeAddress == pc { return false }
-            if let s = check(pc, .execute) { stop(s); return true }
-        }
-        return false
-    }
-
-    /// After the instruction at `pc` ran, taking `ticks`.
-    @inline(__always)
-    func afterExecute(_ pc: UInt32, ticks: UInt64, mode: UInt32) {
-        instructionsSinceArm += 1
-        resumeAddress = nil
-        if replayObserver != nil { return }
-        if profiling { profiler?.count(pc, ticks: ticks, interrupt: mode == 1 || mode == 2) }
-        if let s = pendingDataStop { pendingDataStop = nil; stop(s) }
-    }
-
-    /// A data access by the instruction now executing.
-    @inline(__always)
-    func dataAccess(_ address: UInt32, write: Bool) {
-        if let observe = replayObserver { observe(.data(address, write, machine.ticks)); return }
-        guard dataKinds, pendingDataStop == nil else { return }
-        if let s = check(address & 0x03FF_FFFF, write ? .write : .read) { pendingDataStop = s }
-    }
-
-    /// An IRQ or FIQ has just been taken (the PC is at its vector).
-    func interruptTaken(_ vector: String) {
-        if let observe = replayObserver { observe(.interrupt(machine.ticks)); return }
-        trace?.append(TraceEntry(ticks: machine.ticks, pc: cpu.pc, instruction: 0, registers: [], interrupt: vector))
-        if command == .nextInterrupt { stop(.interrupt(vector)) }
-    }
-
-    func videoLine(_ line: Int) {
-        if profiling && line == 0 { profiler?.frames += 1 }
-        switch command {
-        case .nextScanline?: videoEvent = .scanline
-        case .nextFrame? where line == 0: videoEvent = .frame
-        default: break
-        }
+        begin(c)
+        return finish(maxTicks: maxTicks, advance: advance)
     }
 
     // MARK: Trace
 
-    public func setTracing(_ capacity: Int) {
-        trace = capacity > 0 ? RingBuffer(capacity: capacity) : nil
-        updateHooks()
+    /// Runs what was begun: until it stops, or for `maxTicks`.
+    private func finish(maxTicks: UInt64, advance: (UInt64) -> Void) -> StopReason? {
+        var left = maxTicks
+        while left > 0 && !isStopped {
+            let start = core.ticks
+            advance(min(left, 240_000)) // 10 ms at a time, to notice the stop
+            let elapsed = core.ticks &- start
+            left -= min(left, max(1, elapsed))
+        }
+        if !isStopped { _ = ask("cancel") }
+        return stopReason
     }
 
-    func record(_ pc: UInt32) {
-        var regs = (0..<15).map { cpu.r[$0] }
-        regs.append(cpu.r15)
-        trace?.append(TraceEntry(ticks: machine.ticks, pc: pc, instruction: machine.memc.debugReadWord(pc, space: .logical) ?? 0,
-                            registers: regs, interrupt: nil))
-    }
+    public func setTracing(_ capacity: Int) { _ = ask("setTracing", capacity) }
 
     // MARK: Profiler
 
-    public func startProfiling() {
-        profiler = Profiler()
-        profiling = true
-        updateHooks()
-    }
+    public func startProfiling() { _ = ask("startProfiling") }
 
-    public func stopProfiling() {
-        profiling = false
-        updateHooks()
-    }
+    public func stopProfiling() { _ = ask("stopProfiling") }
 
     // MARK: Symbols
 
     /// Adds names and source lines. A source file's lines replace any it
     /// had before (it has been assembled again).
-    public func addSymbols(_ t: SymbolTable) {
-        let files = t.sourceFiles
-        loadedSymbols.removeLines(inFiles: files)
-        symbols.removeLines(inFiles: files)
-        loadedSymbols.merge(t)
-        symbols.merge(t)
-    }
+    public func addSymbols(_ t: SymbolTable) { arc_machine_add_symbols(core.handle, t.handle) }
 
-    public func clearSymbols() {
-        loadedSymbols = SymbolTable()
-        symbols = SymbolTable.builtIn
-    }
+    public func clearSymbols() { _ = ask("clearSymbols") }
 
     // MARK: Carrying over
 
     /// Takes another machine's breakpoints, symbols, log and trace setting
     /// (after a snapshot restore, a state load or a power cycle).
-    public func adopt(_ other: Debugger) {
-        breakpoints = other.breakpoints
-        nextID = other.nextID
-        compiled = other.compiled
-        loadedSymbols = other.loadedSymbols
-        symbols = SymbolTable.builtIn
-        symbols.merge(loadedSymbols)
-        log = other.log
-        logTotal = other.logTotal
-        if other.traceCapacity > 0 { trace = RingBuffer(capacity: other.traceCapacity) }
-        if let b = other.basicIfCreated { basic.adopt(b) }
-        updateHooks()
-    }
+    public func adopt(_ other: Debugger) { arc_machine_adopt_debugger(core.handle, other.core.handle) }
 
     // MARK: Registers
 
-    public static func flagText(_ psr: UInt32) -> String {
-        let names: [(String, UInt32)] = [("N", 0x8000_0000), ("Z", 0x4000_0000), ("C", 0x2000_0000), ("V", 0x1000_0000), ("I", 0x0800_0000), ("F", 0x0400_0000)]
-        return names.map { psr & $0.1 != 0 ? $0.0 : $0.0.lowercased() }.joined()
-    }
+    public static func flagText(_ psr: UInt32) -> String { Core.ask("names.flags", Int(psr)).value.string }
 
     public static let registerNames = (0...12).map { "R\($0)" } + ["R13", "R14", "PC"]
 
     /// Value of a register, flag or counter by name, for expressions.
-    public func register(_ name: String) -> Int? {
-        let c = cpu
-        switch name {
-        case "PC": return Int(c.pc & ARM2<MEMC>.pcMask)
-        case "SP": return Int(c.r[13])
-        case "LR": return Int(c.r[14])
-        case "PSR", "R15": return Int(c.r15)
-        case "MODE": return Int(c.psr & 3)
-        case "N": return c.psr & 0x8000_0000 != 0 ? 1 : 0
-        case "Z": return c.psr & 0x4000_0000 != 0 ? 1 : 0
-        case "C": return c.psr & 0x2000_0000 != 0 ? 1 : 0
-        case "V": return c.psr & 0x1000_0000 != 0 ? 1 : 0
-        case "I": return c.psr & 0x0800_0000 != 0 ? 1 : 0
-        case "F": return c.psr & 0x0400_0000 != 0 ? 1 : 0
-        case "CYCLES": return Int(machine.ticks)
-        case "INSTRUCTIONS": return Int(c.instructionCount)
-        default:
-            if name.hasPrefix("R"), let n = Int(name.dropFirst()), (0...14).contains(n) { return Int(c.r[n]) }
-            return nil
-        }
-    }
+    public func register(_ name: String) -> Int? { ask("register", name).optional?.int }
 
     public enum RegisterError: Error, CustomStringConvertible {
         case unknown(String)
@@ -557,59 +287,76 @@ public final class Debugger {
 
     /// Sets R0-R14 (as visible), PC, PSR, MODE or a flag (N Z C V I F).
     public func setRegister(_ name: String, _ value: UInt32) throws {
-        let c = cpu
-        let flagBits: [String: UInt32] = ["N": 0x8000_0000, "Z": 0x4000_0000, "C": 0x2000_0000, "V": 0x1000_0000, "I": 0x0800_0000, "F": 0x0400_0000]
-        switch name.uppercased() {
-        case "PC": c.setRegister(15, (value & ARM2<MEMC>.pcMask) | c.psr)
-        case "PSR", "R15": c.setRegister(15, value)
-        case "SP": c.r[13] = value
-        case "LR": c.r[14] = value
-        case "MODE": c.setRegister(15, (c.pc & ARM2<MEMC>.pcMask) | (c.psr & ~3) | (value & 3))
-        case let f where flagBits[f] != nil:
-            let bit = flagBits[f]!
-            c.setRegister(15, (c.pc & ARM2<MEMC>.pcMask) | (value != 0 ? c.psr | bit : c.psr & ~bit))
-        case let r where r.hasPrefix("R"):
-            guard let n = Int(r.dropFirst()), (0...14).contains(n) else { throw RegisterError.unknown(name) }
-            c.r[n] = value
-        default:
-            throw RegisterError.unknown(name)
-        }
+        guard ask("setRegister", name, Int(value)).value.bool else { throw RegisterError.unknown(name) }
     }
 
     /// Full-descending stack from R13: (address, word) pairs.
     public func stack(count: Int = 32) -> [(UInt32, UInt32?)] {
-        let sp = cpu.r[13] & ~3
-        return (0..<count).map { i in
-            let a = sp &+ UInt32(i * 4)
-            return (a, machine.memc.debugReadWord(a, space: .logical))
-        }
+        ask("stack", count).value.list.map { ($0[0].uint32, UInt32(exactly: $0[1].int)) }
     }
 
     // MARK: Expressions
 
-    struct Context: DebugExpression.Context {
-        unowned let debugger: Debugger
-        func register(_ name: String) -> Int? { debugger.register(name) }
-        func readByte(_ a: UInt32) -> UInt8 { debugger.machine.memc.debugRead(a, space: .logical) ?? 0xFF }
-        func readWord(_ a: UInt32) -> UInt32 { debugger.machine.memc.debugReadWord(a & ~3, space: .logical) ?? 0xFFFF_FFFF }
-        func symbol(_ name: String) -> Int? { debugger.symbols.address(of: name).map(Int.init) }
-    }
-
-    public var context: DebugExpression.Context { Context(debugger: self) }
-
     /// A number (&hex, $hex, 0x, %binary, decimal) or an expression.
     /// An expression, or a source line ("hello.s:12") from assembled code.
-    public func evaluate(_ text: String) throws -> UInt32 {
-        let t = text.trimmingCharacters(in: .whitespaces)
-        if t.contains(":"), let a = symbols.address(ofLine: t) { return a }
-        return UInt32(truncatingIfNeeded: try DebugExpression(t).evaluate(context))
-    }
-
-    enum ReplayEvent {
-        case execute(UInt32, UInt64)
-        case data(UInt32, Bool, UInt64)
-        case interrupt(UInt64)
-    }
+    public func evaluate(_ text: String) throws -> UInt32 { try call("evaluate", text).value.uint32 }
 }
 
 extension ARM2.Mode: Codable {}
+
+// How the core has them: by name, with what they carry.
+extension Debugger.StopReason {
+    fileprivate init(wire r: Value) {
+        guard let (name, carried) = (r.raw as? [String: Any])?.first else {
+            switch r.string {
+            case "stepped": self = .stepped
+            case "frame": self = .frame
+            case "scanline": self = .scanline
+            case "historyStart": self = .historyStart
+            case "basicStepped": self = .basicStepped
+            default: self = .requested
+            }
+            return
+        }
+        let c = Value(raw: carried)
+        switch name {
+        case "breakpoint": self = .breakpoint(id: c["id"]!.int, address: c["address"]!.uint32, kind: .init(rawValue: c["kind"]!.uint8))
+        case "interrupt": self = .interrupt(c.string)
+        case "basicBreakpoint": self = .basicBreakpoint(id: c["id"]!.int, line: c["line"]!.int)
+        default: self = .basicError(number: c["number"]!.int)
+        }
+    }
+}
+
+extension Debugger.RunCommand {
+    fileprivate var wire: Any {
+        switch self {
+        case .continue: "continue"
+        case .stepInstruction: "stepInstruction"
+        case .stepOver: "stepOver"
+        case .stepOut: "stepOut"
+        case .runToAddress(let address): ["runToAddress": Int(address)]
+        case .nextScanline: "nextScanline"
+        case .nextFrame: "nextFrame"
+        case .nextInterrupt: "nextInterrupt"
+        }
+    }
+}
+
+extension Debugger.TraceEntry {
+    fileprivate init(wire e: Value) {
+        // (An interrupt being taken comes without the registers.)
+        let interrupt = e[4].string.isEmpty ? nil : e[4].string
+        self.init(ticks: e[0].uint64, pc: e[1].uint32, instruction: e[2].uint32,
+                  registers: interrupt == nil ? e[3].list.map(\.uint32) : [], interrupt: interrupt)
+    }
+}
+
+extension Debugger {
+    /// The machine to carry on with, further back: at the instruction
+    /// before, or the last breakpoint.
+    func goBack(_ rewinder: Rewinder, toBreakpoint: Bool) throws -> Machine {
+        defer { rewinder.sync() }
+        return machine.successor(try Core.make { arc_machine_go_back(core.handle, rewinder.handle, toBreakpoint, $0) })
+    }
+}

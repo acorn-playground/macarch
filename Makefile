@@ -1,7 +1,7 @@
-# LinuxArch, the Linux app (Apps/LinuxArch), and its packages. The Mac app is
-# built with tests/scripts/build-app.sh and scripts/release.sh.
+# The Rust core, LinuxArch, the Linux app (Apps/LinuxArch), and its packages.
+# The Mac app is built with tests/scripts/build-app.sh and scripts/release.sh.
 
-.PHONY: build run app test install install-user uninstall deb flatpak icons
+.PHONY: core build run app test install install-user uninstall deb flatpak icons
 
 APP_ID := com.accidentalfish.LinuxArch
 VERSION := $(shell sed -n 's/.*static let version = "\(.*\)"/\1/p' Apps/LinuxArch/Sources/LinuxArchApp.swift)
@@ -17,20 +17,26 @@ LIBDIR := $(DESTDIR)$(PREFIX)/lib/linuxarch
 SHAREDIR := $(DESTDIR)$(PREFIX)/share
 PROGRAMS := linuxarch macarch-mcp macarch-cli
 
-build:
+# The core (core, media and ffi, in Rust) as build/lib/libarc.a, which the Swift
+# packages link. Needed before any `swift build`, and after changing it.
+core:
+	scripts/build-core.sh
+
+build: core
 	swift build --product linuxarch
 
-run:
+run: core
 	swift run linuxarch
 
 # The programs to install, with the Swift runtime linked in (so they only
 # need the system's libraries).
-app:
+app: core
 	swift build -c release --static-swift-stdlib --product linuxarch
 	swift build -c release --static-swift-stdlib --product macarch-mcp
 	swift build -c release --static-swift-stdlib --product macarch-cli
 
-test:
+test: core
+	cargo test --workspace
 	cd Packages/ArchimedesCore && swift test
 	swift test
 
@@ -60,6 +66,7 @@ install: app
 	install -d $(SHAREDIR)/linuxarch/DriveSounds
 	install -m 644 Apps/MacArch/Resources/DriveSounds/* $(SHAREDIR)/linuxarch/DriveSounds/
 	install -Dm 644 LICENSE $(SHAREDIR)/licenses/linuxarch/LICENSE
+	install -Dm 644 "Licences/Rust crates.txt" "$(SHAREDIR)/licenses/linuxarch/Rust crates.txt"
 	@if [ -z "$(DESTDIR)" ]; then \
 		update-desktop-database -q $(SHAREDIR)/applications 2>/dev/null || true; \
 		update-mime-database $(SHAREDIR)/mime 2>/dev/null || true; \

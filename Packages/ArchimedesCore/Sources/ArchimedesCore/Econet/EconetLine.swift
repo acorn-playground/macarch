@@ -1,3 +1,5 @@
+import CArc
+
 // A local Econet: one shared, half-duplex line, its clock, and the stations
 // plugged into it. Its stations run in lockstep: each runs a quantum of
 // emulated time in turn, then the line delivers what they sent. What a
@@ -37,193 +39,121 @@ public struct EconetLineEvent: Sendable, Equatable {
     public var collided: Bool
 }
 
-/// Something plugged into the line: an emulated machine's Econet module,
-/// or (later) a link to stations in another app. Its times are its own.
-public protocol EconetInterface: AnyObject {
-    var station: UInt8 { get }
-    /// Its clock now, in ticks.
-    var localTime: UInt64 { get }
-    /// The line's delay, which its receiver allows for.
-    func plugIn(delay: UInt64)
-    /// Unplugged: no clock, and nothing more arrives.
-    func unplug()
-    /// The clock (and its bit-time), and whether its transmission collided.
-    func setLine(clock: Bool, bitTime: Int, collision: Bool)
-    /// What it has sent since last asked, at its own times.
-    func takeOutbox() -> [(time: UInt64, symbol: EconetSymbol)]
-    /// Symbols from the line, at its own times when their last bit is in.
-    func deliver(_ symbols: [(time: UInt64, symbol: EconetSymbol)])
-}
-
-/// Something on the line that isn't an emulated machine's Econet module
-/// (an Internet gateway). It works in the network's time, and hears and
-/// drives the line as a station does. (After MacBeeb's.)
-public protocol EconetLineDevice: AnyObject, Sendable {
-    /// Runs to `end` (network ticks): takes in what it's heard up to then,
-    /// and returns what it puts on the line in [`start`, `end`), each symbol
-    /// at its start time and as the station it's transmitting for.
-    func run(from start: UInt64, to end: UInt64, clock: Bool, bitTime: Int, delay: UInt64) -> [(time: UInt64, station: UInt8, symbol: EconetSymbol)]
-    /// Symbols from the others, at the network time each is in (all still to
-    /// come, in time order).
-    func hear(_ symbols: [(time: UInt64, symbol: EconetSymbol)])
-}
-
 public final class EconetLine {
     /// The clock's rate in bits a second, or nil if there's no clock.
-    public var clockRate: Int?
+    public var clockRate: Int? {
+        didSet { arc_line_set_clock_rate(handle, UInt64(clockRate ?? 0)) }
+    }
     public let delay: UInt64
     /// Sees every symbol, if set. Called on the network's thread.
-    public var observer: ((EconetLineEvent) -> Void)?
-
-    final class Port {
-        let interface: EconetInterface
-        /// The network's time minus the station's, this quantum.
-        var offset: Int64 = 0
-        var running = true
-        /// When its last symbol ended (network time).
-        var lastEnd: UInt64 = 0
-        var collidedUntil: UInt64 = 0
-        /// What it was last told of the line (clock, bit time, collision).
-        var told: (Bool, Int, Bool)?
-
-        init(_ interface: EconetInterface) { self.interface = interface }
+    public var observer: ((EconetLineEvent) -> Void)? {
+        didSet { arc_line_observe(handle, observer != nil) }
     }
 
-    private(set) var ports: [Port] = []
-    /// Devices on the line that aren't machines, and when each last finished
-    /// a symbol (and was collided with until).
-    private var devices: [(device: EconetLineDevice, lastEnd: UInt64, collidedUntil: UInt64)] = []
+    private let handle: OpaquePointer
+    // What's on it, kept while it is.
+    private var modules: [EconetModule] = []
+    private var devices: [EconetLineDevice] = []
 
     /// Plugs in a device (an Internet gateway).
     public func attach(device: EconetLineDevice) {
-        guard !devices.contains(where: { $0.device === device }) else { return }
-        devices.append((device, 0, 0))
+        arc_line_attach_gateway(handle, device.handle)
+        devices.append(device)
     }
 
     public func detach(device: EconetLineDevice) {
-        devices.removeAll { $0.device === device }
+        arc_line_detach_gateway(handle, device.handle)
+        devices.removeAll { $0 === device }
     }
     /// The network's time at the start of the quantum.
-    public private(set) var time: UInt64 = 0
+    public var time: UInt64 { arc_line_time(handle) }
 
     public init(clockRate: Int? = EconetTime.defaultClockRate, delay: UInt64 = EconetTime.delay) {
         self.clockRate = clockRate
         self.delay = delay
+        handle = arc_line_new(delay)
+        arc_line_set_clock_rate(handle, UInt64(clockRate ?? 0))
     }
 
-    var bitTime: Int { EconetTime.bitTime(rate: clockRate ?? EconetTime.defaultClockRate) }
+    deinit {
+        for module in modules { arc_line_detach(handle, module.core.handle) }
+        arc_line_free(handle)
+    }
 
     /// Plugs a station in.
-    public func attach(_ interface: EconetInterface) {
-        detach(interface)
-        interface.plugIn(delay: delay)
-        ports.append(Port(interface))
-        ports.sort { $0.interface.station < $1.interface.station }
+    public func attach(_ module: EconetModule) {
+        guard !modules.contains(where: { $0.core === module.core }) else { return }
+        arc_line_attach(handle, module.core.handle)
+        modules.append(module)
     }
 
-    public func detach(_ interface: EconetInterface) {
-        guard let i = ports.firstIndex(where: { $0.interface === interface }) else { return }
-        ports.remove(at: i)
-        interface.unplug()
+    public func detach(_ module: EconetModule) {
+        guard let i = modules.firstIndex(where: { $0.core === module.core }) else { return }
+        arc_line_detach(handle, module.core.handle)
+        modules.remove(at: i)
     }
 
-    public var stations: [UInt8] { ports.map(\.interface.station) }
+    public var stations: [UInt8] { modules.map(\.station) }
 
     /// Which stations will run (the others aren't listening), until it's
     /// said again.
-    public func setRunning(_ running: (EconetInterface) -> Bool) {
-        for port in ports { port.running = running(port.interface) }
+    public func setRunning(_ running: (EconetModule) -> Bool) {
+        let machines = modules.filter(running).map { Optional($0.core.handle) }
+        arc_line_set_running(handle, machines, machines.count)
     }
 
     /// Before the stations run: the line's state for each that will.
-    public func beginQuantum() {
-        for port in ports where port.running {
-            let local = port.interface.localTime
-            port.offset = Int64(bitPattern: time) - Int64(bitPattern: local)
-            let line = (clockRate != nil, bitTime, time < port.collidedUntil)
-            if port.told.map({ $0 != line }) ?? true {
-                port.told = line
-                port.interface.setLine(clock: line.0, bitTime: line.1, collision: line.2)
-            }
-        }
-    }
+    public func beginQuantum() { arc_line_begin_quantum(handle) }
 
     /// After the stations have each run `ticks`: what they sent goes onto
     /// the line, collisions spoil it, and it's delivered to the others.
     public func endQuantum(ticks: UInt64) {
-        struct Sent {
-            var port: Int
-            var time: UInt64
-            var symbol: EconetSymbol
-            var collided = false
+        let count = arc_line_end_quantum(handle, ticks)
+        if let observer {
+            for event in UnsafeBufferPointer(start: arc_line_events(handle), count: count) { observer(EconetLineEvent(event)) }
         }
-        var sent: [Sent] = []
-        for (index, port) in ports.enumerated() where port.running {
-            for (t, symbol) in port.interface.takeOutbox() {
-                sent.append(Sent(port: index, time: UInt64(Int64(bitPattern: t) + port.offset), symbol: symbol))
-            }
+        for device in devices { device.sendOutbox() }
+    }
+}
+
+/// Something on the line that isn't an emulated machine's Econet module.
+public typealias EconetLineDevice = EconetGateway
+
+/// What's on the line, a byte-time at a time.
+public enum EconetSymbol: Sendable, Equatable {
+    /// 01111110: between frames, or filling the line while a station holds
+    /// it.
+    case flag
+    /// A byte of a frame.
+    case byte(UInt8)
+    /// One of a frame's two check bytes.
+    case check
+    /// Seven or more ones in a frame: the transmitter gave up on it.
+    case abort
+    /// Two stations transmitting at once: nothing intelligible.
+    case garbage
+}
+
+extension EconetLineEvent {
+    init(_ e: ArcLineEvent) {
+        let symbol: EconetSymbol = switch e.symbol {
+        case 0: .flag
+        case 1: .byte(e.byte)
+        case 2: .check
+        case 3: .abort
+        default: .garbage
         }
-        // Devices are ports after the machines', transmitting as the
-        // stations they speak for.
-        var deviceStation: [Int: [UInt64: UInt8]] = [:]
-        for (index, entry) in devices.enumerated() {
-            let port = ports.count + index
-            for (t, station, symbol) in entry.device.run(from: time, to: time + ticks, clock: clockRate != nil, bitTime: bitTime,
-                                                           delay: delay) {
-                sent.append(Sent(port: port, time: t, symbol: symbol))
-                deviceStation[port, default: [:]][t] = station
-            }
+        self.init(time: e.time, station: e.station, symbol: symbol, collided: e.collided)
+    }
+
+    var core: ArcLineEvent {
+        let (symbol, byte): (UInt8, UInt8) = switch symbol {
+        case .flag: (0, 0)
+        case .byte(let byte): (1, byte)
+        case .check: (2, 0)
+        case .abort: (3, 0)
+        case .garbage: (4, 0)
         }
-        func lastEnd(_ port: Int) -> UInt64 { port < ports.count ? ports[port].lastEnd : devices[port - ports.count].lastEnd }
-        let byteTime = UInt64(bitTime * 8)
-        if !sent.isEmpty {
-            // Two stations driving the line at once.
-            for i in sent.indices {
-                let start = sent[i].time, end = start + byteTime
-                for j in sent.indices where sent[j].port != sent[i].port {
-                    if sent[j].time < end && sent[j].time + byteTime > start { sent[i].collided = true }
-                }
-                for index in 0..<(ports.count + devices.count) where index != sent[i].port && lastEnd(index) > start
-                    && !sent.contains(where: { $0.port == index }) {
-                    sent[i].collided = true
-                }
-            }
-            for item in sent where item.collided {
-                if item.port < ports.count {
-                    ports[item.port].collidedUntil = item.time + byteTime * 2
-                } else {
-                    devices[item.port - ports.count].collidedUntil = item.time + byteTime * 2
-                }
-            }
-            sent.sort { ($0.time, $0.port) < ($1.time, $1.port) }
-            for item in sent {
-                let station: UInt8
-                if item.port < ports.count {
-                    ports[item.port].lastEnd = max(ports[item.port].lastEnd, item.time + byteTime)
-                    station = ports[item.port].interface.station
-                } else {
-                    let d = item.port - ports.count
-                    devices[d].lastEnd = max(devices[d].lastEnd, item.time + byteTime)
-                    station = deviceStation[item.port]?[item.time] ?? 0
-                }
-                observer?(EconetLineEvent(time: item.time, station: station, symbol: item.symbol, collided: item.collided))
-            }
-            for (index, port) in ports.enumerated() where port.running {
-                let arriving = sent.filter { $0.port != index }.map { item in
-                    // A byte's received when its last bit is in.
-                    (time: UInt64(Int64(bitPattern: item.time + byteTime + delay) - port.offset),
-                     symbol: item.collided ? EconetSymbol.garbage : item.symbol)
-                }
-                if !arriving.isEmpty { port.interface.deliver(arriving) }
-            }
-            for (index, entry) in devices.enumerated() {
-                let port = ports.count + index
-                let arriving = sent.filter { $0.port != port }.map { item in
-                    (time: item.time + byteTime + delay, symbol: item.collided ? EconetSymbol.garbage : item.symbol)
-                }
-                if !arriving.isEmpty { entry.device.hear(arriving) }
-            }
-        }
-        time += ticks
+        return ArcLineEvent(time: time, station: station, symbol: symbol, byte: byte, collided: collided)
     }
 }

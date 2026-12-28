@@ -1,3 +1,5 @@
+import CArc
+
 /// Follows a Distributed Mandelbrot render from the frames on the line:
 /// who's working, what they've been given, what they've sent back, and
 /// the picture so far. It only watches. The picture is made of the counts
@@ -8,15 +10,38 @@
 /// Feed it every frame, in order (`EconetTrace`'s ids); it pairs each
 /// data frame with its scout itself. Times are the network's ticks.
 public struct MandelbrotObserver: Sendable {
+    /// All of it but the picture, as the core has it.
+    fileprivate struct State: Sendable {
+        var coordinator: UInt8?
+        var runId: UInt32?
+        var maxIterations = MandelbrotProtocol.defaultMaxIterations
+        var workers: [UInt8: Worker] = [:]
+        var assignments: [Int: Assignment] = [:]
+        var received: [TileEpoch: Received] = [:]
+        var accepted: [Int: Accepted] = [:]
+        var completeSeen = false
+        var runStart: UInt64?
+        var completedAt: UInt64?
+        var now: UInt64 = 0
+        var malformed = 0
+        var missedFrames = 0
+        var messages = 0
+        var inFlight: [Assignment] = []
+        var elapsedTicks: UInt64?
+    }
+
+    private var observer = Boxed(arc_observer_new()!, copy: arc_observer_copy, free: arc_observer_free)
+    private var state = State()
+
     /// A tile and the epoch it was handed out in.
-    public struct TileEpoch: Sendable, Hashable, Comparable {
+    public struct TileEpoch: Sendable, Hashable, Comparable, Codable {
         public var tile: Int
         public var epoch: Int
         public init(tile: Int, epoch: Int) { self.tile = tile; self.epoch = epoch }
         public static func < (a: TileEpoch, b: TileEpoch) -> Bool { (a.tile, a.epoch) < (b.tile, b.epoch) }
     }
 
-    public struct Assignment: Sendable, Equatable {
+    public struct Assignment: Sendable, Equatable, Decodable {
         public var tile: Int
         public var epoch: Int
         public var station: UInt8
@@ -37,7 +62,7 @@ public struct MandelbrotObserver: Sendable {
 
     /// A tile the coordinator accepted (an ACK with status 0, or 1 for one
     /// whose acceptance wasn't heard).
-    public struct Accepted: Sendable, Equatable {
+    public struct Accepted: Sendable, Equatable, Decodable {
         public var epoch: Int
         public var station: UInt8
         public var ticks: UInt64
@@ -45,8 +70,8 @@ public struct MandelbrotObserver: Sendable {
         public var drawn: Bool
     }
 
-    public struct Worker: Sendable, Equatable, Identifiable {
-        public enum State: String, Sendable {
+    public struct Worker: Sendable, Equatable, Identifiable, Decodable {
+        public enum State: String, Sendable, Codable {
             /// Running, and not working for this coordinator yet.
             case waiting
             /// Waiting for work, or with none to do.
@@ -70,7 +95,6 @@ public struct MandelbrotObserver: Sendable {
         public var assignedAt: UInt64 = 0
         /// When it last sent anything.
         public var lastHeard: UInt64 = 0
-        var stalled = false
 
         /// Tiles the coordinator accepted from it, their pixels, and the
         /// sum of their counts (the iterations it did for them).
@@ -85,52 +109,44 @@ public struct MandelbrotObserver: Sendable {
         public var duplicates = 0
         public var stale = 0
 
-        public var state: State {
-            if stalled { return .unresponsive }
-            if !registered { return .waiting }
-            guard current != nil else { return .idle }
-            return sent ? .sending : .computing
-        }
+        public var state = State.waiting
     }
 
     /// How long the coordinator waits for a tile.
     public static let timeout: UInt64 = 20 * EconetTime.ticksPerSecond
 
     /// The coordinator's station, once something's gone to or from it.
-    public private(set) var coordinator: UInt8?
+    public var coordinator: UInt8? { state.coordinator }
     /// The render being followed (the coordinator's runId).
-    public private(set) var runId: UInt32?
-    public private(set) var maxIterations = MandelbrotProtocol.defaultMaxIterations
-    public private(set) var workers: [UInt8: Worker] = [:]
+    public var runId: UInt32? { state.runId }
+    public var maxIterations: Int { state.maxIterations }
+    public var workers: [UInt8: Worker] { state.workers }
     /// Each tile's latest assignment.
-    public private(set) var assignments: [Int: Assignment] = [:]
+    public var assignments: [Int: Assignment] { state.assignments }
     /// RESULTs received, whether or not the coordinator took them.
-    public private(set) var received: [TileEpoch: Received] = [:]
+    public var received: [TileEpoch: Received] { state.received }
     /// Tiles the coordinator accepted.
-    public private(set) var accepted: [Int: Accepted] = [:]
+    public var accepted: [Int: Accepted] { state.accepted }
     /// The coordinator sent COMPLETE.
-    public private(set) var completeSeen = false
+    public var completeSeen: Bool { state.completeSeen }
     /// When the run began (its first message from the coordinator), and
     /// when it was complete.
-    public private(set) var runStart: UInt64?
-    public private(set) var completedAt: UInt64?
+    public var runStart: UInt64? { state.runStart }
+    public var completedAt: UInt64? { state.completedAt }
     /// The latest time seen, from a frame or `advance(to:)`.
-    public private(set) var now: UInt64 = 0
+    public var now: UInt64 { state.now }
     /// Frames on the demo's ports that weren't messages, and frames that
     /// went from the trace before they were read (so may be missing).
-    public private(set) var malformed = 0
-    public private(set) var missedFrames = 0
+    public var malformed: Int { state.malformed }
+    public var missedFrames: Int { state.missedFrames }
     /// Mandelbrot messages read.
-    public private(set) var messages = 0
+    public var messages: Int { state.messages }
 
     /// Escape counts, 640 × 240, row by row; only those in `accepted` (and
     /// drawn) tiles mean anything: see `count(x:y:)`.
     public private(set) var image = [UInt8](repeating: 0, count: MandelbrotProtocol.imageWidth * MandelbrotProtocol.imageHeight)
     /// Which pixels are in the picture.
     public private(set) var covered = [Bool](repeating: false, count: MandelbrotProtocol.imageWidth * MandelbrotProtocol.imageHeight)
-
-    private var traffic = MandelbrotTraffic()
-    private var lastFrame: Int?
 
     public init() {}
 
@@ -142,19 +158,10 @@ public struct MandelbrotObserver: Sendable {
     public var sortedWorkers: [Worker] { workers.values.sorted { $0.station < $1.station } }
 
     /// Tiles given out and not yet accepted.
-    public var inFlight: [Assignment] {
-        workers.values.compactMap { worker in
-            guard let current = worker.current, accepted[current.tile] == nil,
-                  let assignment = assignments[current.tile], assignment.epoch == current.epoch else { return nil }
-            return assignment
-        }
-        .sorted { $0.tile < $1.tile }
-    }
+    public var inFlight: [Assignment] { state.inFlight }
 
     /// The run so far, or until it was complete, in network ticks.
-    public var elapsedTicks: UInt64? {
-        runStart.map { start in (completedAt ?? now) - min(start, completedAt ?? now) }
-    }
+    public var elapsedTicks: UInt64? { state.elapsedTicks }
 
     public var elapsedSeconds: Double? { elapsedTicks.map { Double($0) / Double(EconetTime.ticksPerSecond) } }
 
@@ -166,211 +173,60 @@ public struct MandelbrotObserver: Sendable {
     }
 
     public mutating func observe<Frames: Sequence<EconetFrame>>(_ frames: Frames) {
-        for frame in frames { observe(frame) }
+        let wire = frames.map(\.wire)
+        guard !wire.isEmpty else { return }
+        let handle = observer.unique()
+        _ = try! Core.with([wire]) { arc_observer_observe(handle, $0, $1) }
+        update()
     }
 
-    public mutating func observe(_ frame: EconetFrame) {
-        if let lastFrame, frame.id > lastFrame + 1 { missedFrames += frame.id - lastFrame - 1 }
-        lastFrame = max(lastFrame ?? frame.id, frame.id)
-        advance(to: frame.end)
-        guard let reading = traffic.read(frame) else { return }
-        guard case .success(let message) = reading.message else {
-            malformed += 1
-            return
-        }
-        messages += 1
-        handle(message, port: reading.port, from: reading.from, to: reading.to, at: frame.start, length: frame.payload.count)
-    }
+    public mutating func observe(_ frame: EconetFrame) { observe([frame]) }
 
     /// Time passing with nothing on the line (a worker can still time out).
     public mutating func advance(to ticks: UInt64) {
-        now = max(now, ticks)
-        for station in workers.keys {
-            if let worker = workers[station], worker.current != nil, !worker.stalled,
-               now > worker.assignedAt + Self.timeout {
-                workers[station]?.stalled = true
-            }
-        }
+        arc_observer_advance(observer.unique(), ticks)
+        update()
     }
 
     // MARK: Messages
+}
 
-    private mutating func handle(_ message: MandelbrotMessage, port: UInt8, from: UInt8, to: UInt8?, at ticks: UInt64, length: Int) {
-        switch MandelbrotProtocol.Port(rawValue: port) {
-        case .coordinator:
-            fromWorker(message, station: from, coordinator: to, at: ticks, length: length)
-        case .worker:
-            if let to { fromCoordinator(message, station: from, worker: to, at: ticks) }
-        case nil:
-            break
-        }
+extension MandelbrotObserver {
+    /// Reads what the core's found since.
+    private mutating func update() {
+        let tiles = state.accepted
+        state = State(wire: try! arc_observer_state(observer.handle).take().value)
+        guard state.accepted != tiles else { return }
+        let picture = try! arc_observer_picture(observer.handle).take().value
+        image = picture[0].bytes
+        covered = picture[1].bytes.map { $0 != 0 }
     }
+}
 
-    /// HELLO, READY, RESULT and STATUS, on &C0.
-    private mutating func fromWorker(_ message: MandelbrotMessage, station: UInt8, coordinator: UInt8?, at ticks: UInt64, length: Int) {
-        var worker = workers[station] ?? Worker(station: station)
-        worker.lastHeard = ticks
-        worker.bytes += length
-        if case .status(_, let state, _, _) = message.body {
-            // Found, adopted or stopped: it's there, but not (yet) in the render.
-            if state == 3 { worker.registered = false; worker.current = nil; worker.sent = false }
-            worker.stalled = false
-            workers[station] = worker
-            return
-        }
-        if let coordinator, self.coordinator == nil { self.coordinator = coordinator }
-        worker.registered = true
-        // Is it in this run? (The coordinator sends one that isn't a
-        // WELCOME, and it gives up what it had.)
-        let current = runId == nil || message.header.runId == runId
-        switch message.body {
-        case .hello:
-            // Registering again: its tile goes back in the queue.
-            worker.current = nil
-            worker.sent = false
-            worker.stalled = false
-        case .ready:
-            if current {
-                worker.current = nil
-                worker.sent = false
-                worker.stalled = false
-            }
-        case .result(let result):
-            worker.resultsSent += 1
-            let key = TileEpoch(tile: Int(result.tileId), epoch: Int(result.epoch))
-            if current {
-                if received[key] == nil {
-                    received[key] = Received(station: station, tile: key.tile, epoch: key.epoch, x: Int(result.x), y: Int(result.y),
-                                             width: Int(result.width), height: Int(result.height), counts: result.counts, ticks: ticks)
-                }
-                if worker.current == key {
-                    worker.sent = true
-                    worker.stalled = false
-                }
-            }
-        default:
-            break
-        }
-        workers[station] = worker
+extension MandelbrotObserver.State {
+    fileprivate init(wire s: Value) {
+        coordinator = s["coordinator"]?.uint8
+        runId = s["runId"]?.uint32
+        maxIterations = s["maxIterations"]!.int
+        workers = Dictionary(uniqueKeysWithValues: s["workers"]!.decoded(as: [MandelbrotObserver.Worker].self).map { ($0.station, $0) })
+        assignments = Dictionary(uniqueKeysWithValues: s["assignments"]!.decoded(as: [MandelbrotObserver.Assignment].self).map { ($0.tile, $0) })
+        received = Dictionary(uniqueKeysWithValues: s["received"]!.list.map { ($0[0].decoded(), MandelbrotObserver.Received(wire: $0[1])) })
+        accepted = Dictionary(uniqueKeysWithValues: s["accepted"]!.list.map { ($0[0].int, $0[1].decoded()) })
+        completeSeen = s["completeSeen"]!.bool
+        runStart = s["runStart"]?.uint64
+        completedAt = s["completedAt"]?.uint64
+        now = s["now"]!.uint64
+        malformed = s["malformed"]!.int
+        missedFrames = s["missedFrames"]!.int
+        messages = s["messages"]!.int
+        inFlight = s["inFlight"]!.decoded()
+        elapsedTicks = s["elapsedTicks"]?.uint64
     }
+}
 
-    /// WELCOME, ASSIGN, ACK and COMPLETE (and DISCOVER, START, STOP), on &C1.
-    private mutating func fromCoordinator(_ message: MandelbrotMessage, station: UInt8, worker: UInt8, at ticks: UInt64) {
-        switch message.body {
-        case .discover, .start, .stop:
-            // Finding and stopping workers: nothing of the render in them.
-            return
-        default:
-            break
-        }
-        if coordinator != station || runId != message.header.runId {
-            begin(run: message.header.runId, coordinator: station, at: ticks)
-        }
-        var w = workers[worker] ?? Worker(station: worker)
-        w.registered = true
-        switch message.body {
-        case .welcome(let welcome):
-            maxIterations = Int(welcome.maxIterations)
-            // A worker always obeys a WELCOME: it gives up its tile.
-            w.current = nil
-            w.sent = false
-            w.stalled = false
-        case .assign(let assign):
-            maxIterations = Int(assign.maxIterations)
-            let key = TileEpoch(tile: Int(assign.tileId), epoch: Int(assign.epoch))
-            assignments[key.tile] = Assignment(tile: key.tile, epoch: key.epoch, station: worker, x: Int(assign.x), y: Int(assign.y),
-                                               width: Int(assign.width), height: Int(assign.height), ticks: ticks)
-            if w.current != key {
-                w.current = key
-                w.sent = false
-                w.assignedAt = ticks
-            }
-            w.stalled = false
-            // The tile was someone else's before: they don't have it now.
-            for (other, them) in workers where other != worker && them.current?.tile == key.tile {
-                workers[other]?.current = nil
-                workers[other]?.sent = false
-            }
-        case .ack(let ack):
-            let key = TileEpoch(tile: Int(ack.tileId), epoch: Int(ack.epoch))
-            switch ack.status {
-            case 0:
-                accept(key, from: worker, into: &w, at: ticks)
-            case 1:
-                // Already done: an earlier ACK for it didn't get through (a
-                // worker resends until it hears), so it was accepted then.
-                w.duplicates += 1
-                if accepted[key.tile] == nil {
-                    accept(key, from: worker, into: &w, at: ticks)
-                }
-            case 2: w.stale += 1
-            default: break
-            }
-            // It's still there, whatever it was answered.
-            w.stalled = false
-            if w.current == key {
-                w.current = nil
-                w.sent = false
-            }
-        case .complete:
-            if !completeSeen {
-                completeSeen = true
-                completedAt = ticks
-            }
-            w.current = nil
-            w.sent = false
-            w.stalled = false
-        default:
-            break
-        }
-        workers[worker] = w
-    }
-
-    private mutating func accept(_ key: TileEpoch, from station: UInt8, into worker: inout Worker, at ticks: UInt64) {
-        let result = received[key].flatMap { $0.station == station ? $0 : nil }
-        if let previous = accepted[key.tile], previous.epoch == key.epoch { return }
-        accepted[key.tile] = Accepted(epoch: key.epoch, station: station, ticks: ticks, drawn: result != nil)
-        worker.tiles += 1
-        if let result {
-            worker.pixels += result.width * result.height
-            worker.iterations += result.counts.reduce(0) { $0 + Int($1) }
-            draw(result)
-        } else if let assignment = assignments[key.tile] {
-            worker.pixels += assignment.width * assignment.height
-        }
-    }
-
-    private mutating func draw(_ result: Received) {
-        let width = MandelbrotProtocol.imageWidth, height = MandelbrotProtocol.imageHeight
-        for dy in 0 ..< result.height {
-            for dx in 0 ..< result.width {
-                let x = result.x + dx, y = result.y + dy
-                guard x < width, y < height, dy * result.width + dx < result.counts.count else { continue }
-                image[y * width + x] = result.counts[dy * result.width + dx]
-                covered[y * width + x] = true
-            }
-        }
-    }
-
-    /// A new coordinator, or a new run of Mandel: start again, keeping
-    /// the workers (but not what they'd done).
-    private mutating func begin(run: UInt32, coordinator station: UInt8, at ticks: UInt64) {
-        coordinator = station
-        runId = run
-        runStart = ticks
-        completedAt = nil
-        completeSeen = false
-        assignments = [:]
-        received = [:]
-        accepted = [:]
-        image = [UInt8](repeating: 0, count: image.count)
-        covered = [Bool](repeating: false, count: covered.count)
-        for station in workers.keys {
-            let old = workers[station]!
-            var fresh = Worker(station: station)
-            fresh.lastHeard = old.lastHeard
-            fresh.registered = old.registered
-            workers[station] = fresh
-        }
+extension MandelbrotObserver.Received {
+    fileprivate init(wire r: Value) {
+        self.init(station: r["station"]!.uint8, tile: r["tile"]!.int, epoch: r["epoch"]!.int, x: r["x"]!.int, y: r["y"]!.int,
+                  width: r["width"]!.int, height: r["height"]!.int, counts: r["counts"]!.bytes, ticks: r["ticks"]!.uint64)
     }
 }

@@ -260,11 +260,7 @@ case "run":
     if let w = value("--watch-logical") {
         let parts = w.split(separator: ",")
         if parts.count == 2, let a = UInt32(parts[0], radix: 16), let n = UInt32(parts[1], radix: 16) {
-            let cpu = machine.cpu
             machine.watchLogical = (a, n)
-            machine.memc.watchHit = { p, v in
-                FileHandle.standardError.write(String(format: "write phys %06X = %08X pc %08X t=%.4f\n", p, v, cpu.currentInstructionAddress, Double(machine.memc.ticks) / 24e6).data(using: .utf8)!)
-            }
         }
     }
     for b in values("--break") {
@@ -297,9 +293,7 @@ case "run":
         for h in v.split(separator: ",") { if let n = UInt32(h.replacingOccurrences(of: "&", with: ""), radix: 16) { machine.swiLogFilter.insert(n) } }
     }
     if let n = value("--vidc-log").flatMap({ Int($0) }) {
-        machine.vidc.registerLog = RingBuffer(capacity: n)
-        let vidc = machine.vidc, cpu = machine.cpu
-        machine.ioc.eventTrace = { s in vidc.registerLog?.append(String(format: "frame %llu line %d pc %08X ", vidc.frameCount, vidc.raster, cpu.pc) + s) }
+        machine.vidc.keepRegisterLog(capacity: n, interrupts: true)
     }
     let wav = value("--wav").map { _ in WAVCapture() }
     machine.vidc.audioSink = wav
@@ -320,6 +314,9 @@ case "run":
         }
     }
     let wall = Date().timeIntervalSince(start)
+    for hit in machine.takeWatchHits() {
+        FileHandle.standardError.write(Data(String(format: "write phys %06X = %08X pc %08X t=%.4f\n", hit.address, hit.value, hit.pc, Double(hit.tick) / 24e6).utf8))
+    }
     let frame = machine.currentFrame
     var out: [String: String] = [
         "stop": "\(reason)", "guestSeconds": String(format: "%.3f", machine.seconds), "wallSeconds": String(format: "%.3f", wall),
@@ -352,7 +349,7 @@ case "run":
     }
     if flag("--floppy-trace") { for e in machine.fdc.trace.elements { print("fdc", e.description) } }
     if let log = machine.vidc.registerLog {
-        for l in log.elements { print(l) }
+        for l in log { print(l) }
         print("display timing:", machine.vidc.timingSummary.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " "))
     }
     if !machine.swiLogFilter.isEmpty { for l in machine.swiLog.elements { print(l) } }

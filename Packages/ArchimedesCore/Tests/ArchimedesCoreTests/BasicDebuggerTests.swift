@@ -1,44 +1,7 @@
 import XCTest
 @testable import ArchimedesCore
 
-final class BasicExpressionTests: XCTestCase {
-    func evaluate(_ source: String) throws -> BasicValue {
-        let memory = BasicMemory(read: { _ in 0 }, write: { _, _ in false }, workspace: 0x8700)
-        let context = BasicExpression.Context(variable: { ["A%": .integer(7), "x": .real(2.5), "s$": .string("hi")][$0] },
-                                              element: { $0 == "a(" && $1 == [2] ? .integer(9) : nil }, memory: memory)
-        return try BasicExpression(source).evaluate(context)
-    }
-
-    func testArithmeticAsBASIC() throws {
-        XCTAssertEqual(try evaluate("1+2*3"), .integer(7))
-        XCTAssertEqual(try evaluate("(1+2)*3"), .integer(9))
-        XCTAssertEqual(try evaluate("7 DIV 2"), .integer(3))
-        XCTAssertEqual(try evaluate("7 MOD 2"), .integer(1))
-        XCTAssertEqual(try evaluate("7/2"), .real(3.5))
-        XCTAssertEqual(try evaluate("2^10"), .real(1024))
-        XCTAssertEqual(try evaluate("&FF AND 15"), .integer(15))
-        XCTAssertEqual(try evaluate("-A%"), .integer(-7))
-        XCTAssertEqual(try evaluate("NOT 0"), .integer(-1))
-    }
-
-    func testComparisonsAndLogic() throws {
-        XCTAssertEqual(try evaluate("A%=7"), .integer(-1))
-        XCTAssertEqual(try evaluate("A%<>7"), .integer(0))
-        XCTAssertEqual(try evaluate("x>2 AND A%<=7"), .integer(-1))
-        XCTAssertEqual(try evaluate("x>3 OR FALSE"), .integer(0))
-        XCTAssertEqual(try evaluate("s$=\"hi\""), .integer(-1))
-        XCTAssertEqual(try evaluate("s$+\"!\""), .string("hi!"))
-        XCTAssertEqual(try evaluate("a(1+1)"), .integer(9))
-    }
-
-    func testErrors() {
-        XCTAssertThrowsError(try BasicExpression("1+"))
-        XCTAssertThrowsError(try BasicExpression("(1"))
-        XCTAssertThrowsError(try evaluate("nope"))
-        XCTAssertThrowsError(try evaluate("s$+1"))
-        XCTAssertThrowsError(try evaluate("1 DIV 0"))
-    }
-
+final class BasicValueTests: XCTestCase {
     func testFormatsRealsAsPRINT() {
         XCTAssertEqual(BasicValue.real(12).description, "12")
         XCTAssertEqual(BasicValue.real(3.5).description, "3.5")
@@ -46,15 +9,9 @@ final class BasicExpressionTests: XCTestCase {
         XCTAssertEqual(BasicValue.real(1e10).description, "1E10")
     }
 
-    func testEncodesRealsAsBASICV() {
-        // 1.5 and -2.25, as BASIC V stores them (seen in memory).
-        XCTAssertEqual(BasicMemory.encodeReal(1.5), [0, 0, 0, 0x40, 0x81])
-        XCTAssertEqual(BasicMemory.encodeReal(-2.25), [0, 0, 0, 0x90, 0x82])
-        for x in [1.0, -2.75, 1e-7, 123456.789, 3e30] {
-            let bytes = BasicMemory.encodeReal(x)
-            let m = BasicMemory(read: { bytes[Int($0)] }, write: { _, _ in false }, workspace: 0x8700)
-            XCTAssertLessThanOrEqual(abs(m.real(at: 0) - x), abs(x) * 1e-9)
-        }
+    func testBadExpressionsAreRefused() {
+        XCTAssertThrowsError(try BasicExpression("1+"))
+        XCTAssertThrowsError(try BasicExpression("(1"))
     }
 }
 

@@ -53,14 +53,6 @@ final class HardDiscBuilderTests: XCTestCase {
         XCTAssertEqual((items[1].load >> 8) & 0xFFF, 0xFFD, "no Acorn information: Data")
     }
 
-    func testHostNamesAndTypes() {
-        XCTAssertEqual(ADFSHardDiscBuilder.hostItem(["Game", "Code,ff8"], data: [], date: Date()).path, ["Game", "Code"])
-        XCTAssertEqual((ADFSHardDiscBuilder.hostItem(["Game", "Code,ff8"], data: [], date: Date()).load >> 8) & 0xFFF, 0xFF8)
-        XCTAssertEqual((ADFSHardDiscBuilder.hostItem(["!App", "!Run"], data: [], date: Date()).load >> 8) & 0xFFF, 0xFEB)
-        XCTAssertEqual(ADFSHardDiscBuilder.hostItem(["my file.txt"], data: [], date: Date()).path, ["my\u{A0}file/txt"])
-        XCTAssertEqual(ADFSHardDiscBuilder.latin1("my\u{A0}file"), [0x6D, 0x79, 0xA0, 0x66, 0x69, 0x6C, 0x65])
-    }
-
     func testLayoutChecksumsAndSortedDirectories() throws {
         let g = HardDiscGeometry(cylinders: 615, heads: 4)
         let items = [
@@ -123,17 +115,10 @@ final class HardDiscBuilderTests: XCTestCase {
 
     // MARK: Adding to an existing drive
 
-    static func listing(_ path: String) throws -> [String: Int] {
-        let v = try ADFSHardDiscWriter.Volume(path: path)
-        var out: [String: Int] = [:]
-        func walk(_ address: Int, _ prefix: String) throws {
-            for e in try v.directory(at: address, path: prefix).entries {
-                let name = prefix + (prefix.isEmpty ? "" : ".") + String(decoding: e.name, as: UTF8.self)
-                if e.isDirectory { try walk(e.sector * 256, name) } else { out[name] = Int(e.length) }
-            }
-        }
-        try walk(0x400, "")
-        return out
+    static func listing(_ path: String) throws -> [String: Int] { try contents(path).mapValues(\.count) }
+
+    static func volume(_ path: String, _ g: HardDiscGeometry) throws -> ADFSVolume {
+        try ADFSVolume(store: ADFSFileStore(path: path, sectorSize: g.sectorSize, writable: false))
     }
 
     func testAddFilesToExistingDrive() throws {
@@ -160,15 +145,14 @@ final class HardDiscBuilderTests: XCTestCase {
             let done = try ADFSHardDiscWriter.add(path: path, items: items)
             XCTAssertEqual(done, plan)
             XCTAssertEqual(try Self.listing(path), ["Alpha": 0, "Games.Extra": 5000, "Games.Notes": 300, "New.Deep.File": 10, "zeta": 4000])
-            let v = try ADFSHardDiscWriter.Volume(path: path)
-            XCTAssertEqual(try v.directory(at: 0x400, path: "$").entries.map { String(decoding: $0.name, as: UTF8.self) }, ["Alpha", "Games", "New", "zeta"])
-            XCTAssertTrue(v.free.allSatisfy { $0.start % v.unit == 0 }, "allocation keeps to whole sectors")
-            XCTAssertEqual(v.free.reduce(0) { $0 + $1.length } * 256, done.bytesFree)
+            let v = try Self.volume(path, g)
+            XCTAssertEqual(try v.entries(at: []).map(\.name), ["Alpha", "Games", "New", "zeta"])
+            XCTAssertTrue(v.freeAreas().allSatisfy { $0.lowerBound % g.sectorSize == 0 }, "allocation keeps to whole sectors")
+            XCTAssertEqual(v.freeAreas().reduce(0) { $0 + $1.count }, done.bytesFree)
 
             // Shrinking a file gives its space back, merged with its neighbours.
             try ADFSHardDiscWriter.add(path: path, items: [.init(path: ["zeta"], data: [5], type: 0xFFD)])
-            let after = try ADFSHardDiscWriter.Volume(path: path)
-            XCTAssertLessThanOrEqual(after.free.count, 2)
+            XCTAssertLessThanOrEqual(try Self.volume(path, g).freeAreas().count, 2)
             XCTAssertThrowsError(try ADFSHardDiscWriter.add(path: path, items: [.init(path: ["Games"], data: [], type: 0xFFD)]))
             XCTAssertThrowsError(try ADFSHardDiscWriter.add(path: path, items: [.init(path: ["Big"], data: [UInt8](repeating: 0, count: g.byteCount), type: 0xFFD)]))
             XCTAssertEqual(try Self.listing(path)["zeta"], 1, "a failed add leaves the drive as it was")
@@ -219,16 +203,8 @@ final class HardDiscBuilderTests: XCTestCase {
 
     /// Every file's contents, by path.
     static func contents(_ path: String) throws -> [String: [UInt8]] {
-        let v = try ADFSHardDiscWriter.Volume(path: path)
-        var out: [String: [UInt8]] = [:]
-        func walk(_ address: Int, _ prefix: String) throws {
-            for e in try v.directory(at: address, path: prefix).entries {
-                let name = prefix + (prefix.isEmpty ? "" : ".") + String(decoding: e.name, as: UTF8.self)
-                if e.isDirectory { try walk(e.sector * 256, name) } else { out[name] = v.read(e.sector * 256, Int(e.length)) }
-            }
-        }
-        try walk(0x400, "")
-        return out
+        let files = try ADFSHardDiscWriter.contents(path: path).files
+        return Dictionary(uniqueKeysWithValues: files.map { ($0.path.joined(separator: "."), $0.data) })
     }
 
     /// A 20 MB drive with gaps where two 3 MB files were, and a directory
@@ -260,14 +236,9 @@ final class HardDiscBuilderTests: XCTestCase {
             var expected = before
             expected["Big"] = big.data
             XCTAssertEqual(try Self.contents(path), expected, "every file kept its contents")
-            let v = try ADFSHardDiscWriter.Volume(path: path)
-            XCTAssertEqual(v.free.count, 1, "the free space is one area")
-            // The moved directories point at their moved parents.
-            let sub = try v.directory(at: 0x400, path: "$").entries.first { $0.name == Array("Sub".utf8) }!
-            let subDir = try v.directory(at: sub.sector * 256, path: "Sub")
-            let deeper = try v.directory(at: subDir.entries.first { $0.name == Array("Deeper".utf8) }!.sector * 256, path: "Deeper")
-            XCTAssertEqual(Int(deeper.bytes[2010]) | Int(deeper.bytes[2011]) << 8 | Int(deeper.bytes[2012]) << 16, sub.sector)
-            XCTAssertEqual(Int(subDir.bytes[2010]) | Int(subDir.bytes[2011]) << 8, 0x4)
+            let v = try Self.volume(path, g)
+            XCTAssertEqual(v.freeAreas().count, 1, "the free space is one area")
+            XCTAssertEqual(try v.check(), [], "and what moved is sound")
         }
     }
 
@@ -474,7 +445,8 @@ extension HardDiscBuilderTests {
         fitted.powerOn()
         XCTAssertEqual(fitted.configuredDrive, 4)
         var cmos = fitted.cmos
-        cmos[Machine.cmosDrive] = cmos[Machine.cmosDrive] & ~0x07 | 5
+        let drive = CMOSSetting.drive(0).physical
+        cmos[drive] = cmos[drive] & ~0x07 | 5
         fitted.loadCMOS(cmos)
         fitted.powerOn()
         XCTAssertEqual(fitted.configuredDrive, 5, "a hard disc drive chosen by hand stays")

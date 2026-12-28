@@ -18,20 +18,20 @@ final class DebuggerTests: XCTestCase {
 
     func machine() throws -> Machine {
         let m = try syntheticMachine()
-        _ = m.memc.readWord(0x0380_0000, sequential: false) // leave the reset overlay
         let program: [UInt32] = [
-            A.dpi(.mov, rd: 0, imm: 0),
-            A.dpi(.add, rd: 0, rn: 0, imm: 1),
-            A.b(from: base + 0x08, to: base + 0x20, link: true),
-            A.str(rd: 0, rn: 1),
-            A.ldr(rd: 2, rn: 1),
-            A.b(from: base + 0x14, to: base + 0x04),
-            A.nop, A.nop,
-            A.dpi(.add, rd: 3, rn: 3, imm: 1),
-            A.dpr(.mov, rd: 15, rm: 14),
+            0xE3A0_0000, // MOV R0, #0
+            0xE280_0001, // ADD R0, R0, #1
+            0xEB00_0004, // BL sub
+            0xE581_0000, // STR R0, [R1]
+            0xE591_2000, // LDR R2, [R1]
+            0xEAFF_FFFA, // B loop
+            0xE1A0_0000, 0xE1A0_0000,
+            0xE283_3001, // ADD R3, R3, #1
+            0xE1A0_F00E, // MOV PC, R14
         ]
-        m.memc.write(program: program, at: base)
-        m.cpu.setRegister(15, base | 0x0C00_0003) // SVC, interrupts off
+        m.write(program: program, at: base)
+        m.cpu.pc = base
+        m.cpu.psr = 0x0C00_0003 // SVC, interrupts off
         m.cpu.r[1] = data
         return m
     }
@@ -123,8 +123,6 @@ final class DebuggerTests: XCTestCase {
         XCTAssertEqual(r.hottest.count, 8, "the eight instructions of the loop")
         XCTAssertGreaterThan(r.totalTicks, 20_000)
         XCTAssertEqual(r.interruptTicks, 0)
-        d.setTracing(0)
-        XCTAssertFalse(m.cpu.debugHooks, "hooks off once nothing needs them")
     }
 
     func testExpressions() throws {

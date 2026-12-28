@@ -7,30 +7,22 @@ let package = Package(
     products: [
         .library(name: "ArchimedesCore", targets: ["ArchimedesCore"]),
         .library(name: "ArchimedesEmbedding", targets: ["ArchimedesEmbedding"]),
-        // The WebAssembly module (a WASI reactor): see docs/wasm.md.
-        .executable(name: "ArchimedesWasm", targets: ["ArchimedesWasm"]),
     ],
     targets: [
+        // The core itself, which is Rust: scripts/build-core.sh builds it.
+        .systemLibrary(name: "CArc"),
+        // The core as Swift has it.
         .target(
             name: "ArchimedesCore",
-            swiftSettings: [
-                .unsafeFlags(["-Ounchecked", "-enforce-exclusivity=unchecked", "-wmo"], .when(configuration: .release)),
-            ],
-            linkerSettings: [.linkedLibrary("z", .when(platforms: [.macOS, .linux]))]
+            dependencies: ["CArc"],
+            linkerSettings: [.unsafeFlags(["-L\(Context.packageDirectory)/../../build/lib"])]
         ),
         // Host-neutral machine facade: everything a host needs, in bytes
-        // and integers (no paths, clocks or threads). Native and WASM share it.
+        // and integers (no paths, clocks or threads). The WebAssembly module
+        // (wasm/) is the same one.
         .target(
             name: "ArchimedesEmbedding",
             dependencies: ["ArchimedesCore"]
-        ),
-        // Flat C-ABI exports of ArchimedesEmbedding for WebAssembly hosts.
-        .executableTarget(
-            name: "ArchimedesWasm",
-            dependencies: ["ArchimedesEmbedding"],
-            swiftSettings: [
-                .unsafeFlags(["-Ounchecked", "-enforce-exclusivity=unchecked", "-wmo"], .when(configuration: .release)),
-            ]
         ),
         .testTarget(
             name: "ArchimedesEmbeddingTests",
@@ -44,13 +36,3 @@ let package = Package(
     ],
     swiftLanguageModes: [.v5]
 )
-
-#if os(Linux)
-// Linux's Swift has no zlib module (macOS's SDK has one): the system's
-// libz (zlib1g-dev), for the core's deflate and the tests that check it.
-package.targets.append(.systemLibrary(name: "zlib", path: "Sources/zlib", pkgConfig: "zlib",
-                                      providers: [.apt(["zlib1g-dev"])]))
-for target in package.targets where target.name == "ArchimedesCore" || target.name == "ArchimedesCoreTests" {
-    target.dependencies.append(.target(name: "zlib", condition: .when(platforms: [.linux])))
-}
-#endif

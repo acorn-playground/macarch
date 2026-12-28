@@ -1,3 +1,4 @@
+import CArc
 import Foundation
 
 // The Archimedes Classics: a Top 25 of Archimedes games, each with the
@@ -149,24 +150,7 @@ extension ClassicGame {
     /// there the application's run from the command line.
     public var commandLine: String { commandLine(riscOS2: false) }
 
-    public func commandLine(riscOS2: Bool) -> String {
-        switch start {
-        case .command(let text):
-            return text.hasSuffix("\n") ? text : text + "\n"
-        case .run(let app, let open):
-            let drive: String
-            if discs.first?.kind == .hardDiscArchive {
-                drive = "4"
-            } else if floppies.count > 1, let name = floppies.first?.discName {
-                // By name, as the Filer does, so <Obey$Dir> doesn't follow
-                // drive 0 to the next disc.
-                drive = name
-            } else {
-                drive = "0"
-            }
-            return (open ? "Filer_OpenDir ADFS::\(drive).$\n" : "") + (riscOS2 ? "Run" : "Filer_Run") + " ADFS::\(drive).$.\(app)\n\n"
-        }
-    }
+    public func commandLine(riscOS2: Bool) -> String { Core.ask("names.commandLine", Args.json(self), riscOS2).value.string }
 }
 
 /// Boots a Classic: waits for the desktop, types its start at the command
@@ -184,173 +168,38 @@ public final class ClassicLauncher {
     }
 
     public let game: ClassicGame
-    /// The floppies, in the game's order (drive 0 has the first).
-    private let floppies: [FloppyImage]
-    public private(set) var currentDisc = 0
-    public private(set) var started = false
-    private var desktopAt: Double?
-    private var textMark: UInt64
-    /// Recent text the game has printed, to find prompts across steps.
-    private var window = ""
-    /// A swap under way: the disc ejected at `since`, to go in when `due`.
-    private var swap: (index: Int, due: Double)?
-    private let riscOS2: Bool
-    /// Clicking the game's icon on the icon bar: waiting for it to appear,
-    /// then steering the pointer to it.
-    private enum Click { case waiting, steering, done }
-    private var click: Click
-    private var iconSince: Double?
-    private var target = (x: 0, y: 0)
-    private var quietSince: Double?
+    public var currentDisc: Int { arc_launcher_current_disc(handle) }
+    public var started: Bool { arc_launcher_started(handle) }
 
     /// The machine must have been made for the game, with the first
     /// floppy in (or the hard disc fitted).
+    private let handle: OpaquePointer
+
     public init(game: ClassicGame, floppies: [FloppyImage], machine m: Machine) {
         self.game = game
-        self.floppies = floppies
-        textMark = m.textOutput.totalAppended
-        riscOS2 = m.rom.versionString.hasPrefix("RISC OS 2") || m.rom.versionString.hasPrefix("Arthur")
-        // (RISC OS 3's icon bar: RISC OS 2's lays out differently, and its
-        // player is told to click.)
-        click = game.clickIconBar == true && !riscOS2 ? .waiting : .done
+        let discs = floppies.map { Optional($0.handle) }
+        handle = try! Core.make([Args.json(game)]) { arc_launcher_new($0, $1, discs, discs.count, m.core.handle, $2) }
     }
+
+    deinit { arc_launcher_free(handle) }
 
     /// Advances the launch; returns what happened, if anything.
     public func step(_ m: Machine) -> Event? {
-        if !started { return startWhenReady(m) }
-        if let swap {
-            guard m.seconds >= swap.due else { return nil }
-            m.insertFloppy(floppies[swap.index])
-            currentDisc = swap.index
-            self.swap = nil
-            return .inserted(index: swap.index)
+        switch arc_launcher_step(handle, m.core.handle) {
+        case -1: return nil
+        case -2: return .started
+        case -3: return .clickedIconBar
+        case let disc: return .inserted(index: Int(disc))
         }
-        if click != .done, let event = clickIconBar(m) { return event }
-        readNewText(m)
-        guard floppies.count > 1, let wanted = Self.requestedDisc(in: window, discs: game.floppies),
-              wanted != currentDisc, floppies.indices.contains(wanted) else { return nil }
-        window = ""
-        insert(wanted, m)
-        return nil
     }
 
     /// Puts another of the game's discs in (out, a moment, then in, as a
     /// person would); `step` finishes it.
-    public func insert(_ index: Int, _ m: Machine) {
-        guard floppies.indices.contains(index) else { return }
-        m.ejectFloppy()
-        swap = (index, m.seconds + 1.0)
-    }
-
-    /// Where a newly loaded application's icon is on RISC OS 3's icon bar
-    /// (in the desktop's default mode): the third icon from the right,
-    /// after the Task Manager's and the palette's. Nil until it's there.
-    static func newIconBarIcon(in f: VideoFrame) -> (x: Int, y: Int)? {
-        // Inside the bar: below its top edge, above the icons' names.
-        let band = 242...258
-        guard f.width > 700, f.height > band.upperBound else { return nil }
-        let background = f.pixels[241 * f.width + 400]
-        // The bar's right-hand end.
-        var x = 400
-        while x < f.width - 1 && f.pixels[241 * f.width + x] == background { x += 1 }
-        var runs: [ClosedRange<Int>] = []
-        var runEnd: Int?, gap = 0
-        x -= 2
-        while x >= 200 && runs.count < 3 {
-            if band.contains(where: { f.pixels[$0 * f.width + x] != background }) {
-                runEnd = runEnd ?? x
-                gap = 0
-            } else if let end = runEnd {
-                gap += 1
-                if gap >= 4 { runs.append((x + gap)...end); runEnd = nil }
-            }
-            x -= 1
-        }
-        guard runs.count == 3, runs[2].count >= 8 else { return nil }
-        return ((runs[2].lowerBound + runs[2].upperBound) / 2, 250)
-    }
-
-    private func clickIconBar(_ m: Machine) -> Event? {
-        let f = m.currentFrame
-        switch click {
-        case .waiting:
-            // Clicked once it's finished loading: the disc quiet a while
-            // (or, for a game that keeps its drive going, after a while).
-            guard let icon = Self.newIconBarIcon(in: f) else {
-                iconSince = nil
-                quietSince = nil
-                return nil
-            }
-            target = icon
-            iconSince = iconSince ?? m.seconds
-            quietSince = m.discsBusy ? nil : quietSince ?? m.seconds
-            if m.seconds - (quietSince ?? .infinity) >= 4 || m.seconds - iconSince! >= 20 { click = .steering }
-            return nil
-        case .steering:
-            let p = m.vidc.pointerHotspot
-            let ex = target.x - p.x, ey = target.y - p.y
-            if abs(ex) <= 1 && abs(ey) <= 1 {
-                let select = ArcKey.names["select"]!
-                let now = m.memc.ticks
-                m.schedule(Machine.InputEvent(tick: now, action: .keyDown(select)))
-                m.schedule(Machine.InputEvent(tick: now + 24_000 * 80, action: .keyUp(select)))
-                click = .done
-                return .clickedIconBar
-            }
-            // About a count a pixel across; down, a count an OS unit.
-            m.mouseMove(dx: max(-60, min(60, ex)), dy: max(-60, min(60, -ey * f.scaleY)))
-            return nil
-        case .done:
-            return nil
-        }
-    }
-
-    private func startWhenReady(_ m: Machine) -> Event? {
-        if desktopAt == nil {
-            readNewText(m)
-            // RISC OS 3 puts its Apps icon on the icon bar last; RISC OS 2
-            // has none, but labels the floppy ":0" (after its sprite, "D").
-            // A slow start is given up waiting for after 60 seconds.
-            let ready = riscOS2 ? window.contains("D:0") : window.contains("Apps")
-            if ready || m.seconds > 60 { desktopAt = m.seconds }
-            return nil
-        }
-        guard let at = desktopAt, m.seconds >= at + (riscOS2 ? 3 : 1) else { return nil }
-        let f12: UInt8 = 0x0C
-        let now = m.memc.ticks
-        m.schedule(Machine.InputEvent(tick: now, action: .keyDown(f12)))
-        m.schedule(Machine.InputEvent(tick: now + 24_000 * 120, action: .keyUp(f12)))
-        m.scheduleTyping(game.commandLine(riscOS2: riscOS2), startingAt: now + 24_000 * 900, intervalMs: 50)
-        started = true
-        window = ""
-        textMark = m.textOutput.totalAppended
-        return .started
-    }
-
-    private func readNewText(_ m: Machine) {
-        let total = m.textOutput.totalAppended
-        let fresh = Int(min(total &- textMark, UInt64(m.textOutput.storage.count)))
-        textMark = total
-        guard fresh > 0 else { return }
-        for b in m.textOutput.elements.suffix(fresh) {
-            if b == 10 || b == 13 { window.append(" ") } else if b >= 32 && b < 127 { window.append(Character(UnicodeScalar(b))) }
-        }
-        if window.count > 400 { window = String(window.suffix(400)) }
-    }
+    public func insert(_ index: Int, _ m: Machine) { arc_launcher_insert(handle, index, m.core.handle) }
 
     /// Which disc text asks for, if it does: "Please insert Disk Two",
     /// "insert disc 2", or a disc's name ("Please insert disc 'Planets'").
     public static func requestedDisc(in text: String, discs: [ClassicDisc]) -> Int? {
-        let lower = text.lowercased()
-        guard let range = lower.range(of: #"insert\s+(the\s+)?(dis[ck])\b"#, options: .regularExpression) else { return nil }
-        let rest = String(lower[range.upperBound...].prefix(40))
-        let numbers = ["one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
-                       "1": 1, "2": 2, "3": 3, "4": 4, "5": 5, "6": 6, "7": 7, "8": 8]
-        let words = rest.split { !$0.isLetter && !$0.isNumber && $0 != "_" }.map(String.init)
-        if let first = words.first, let n = numbers[first], n <= discs.count { return n - 1 }
-        for (i, disc) in discs.enumerated() {
-            if let name = disc.discName?.lowercased(), words.prefix(3).contains(name) { return i }
-        }
-        return nil
+        Core.ask("names.requestedDisc", text, Args.json(discs)).optional?.int
     }
 }

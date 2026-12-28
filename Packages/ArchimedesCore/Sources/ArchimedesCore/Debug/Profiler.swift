@@ -1,3 +1,4 @@
+import CArc
 import Foundation
 
 /// Counts where the time goes: master-clock ticks and executions for every
@@ -6,41 +7,25 @@ import Foundation
 /// allocated as code is found in them. It is reached only through the
 /// debugger's hooks, so it costs nothing when off.
 public final class Profiler {
-    final class Page {
-        var ticks = [UInt64](repeating: 0, count: 8192)
-        var executions = [UInt32](repeating: 0, count: 8192)
+    private let core: MachineCore
+    public let totalTicks: UInt64
+    public let interruptTicks: UInt64
+    public let frames: Int
+
+    init(_ core: MachineCore, totals: Value) {
+        self.core = core
+        totalTicks = totals[0].uint64
+        interruptTicks = totals[1].uint64
+        frames = totals[2].int
     }
 
-    var pages: [UInt32: Page] = [:]
-    public private(set) var totalTicks: UInt64 = 0
-    public private(set) var interruptTicks: UInt64 = 0
-    public internal(set) var frames = 0
-
-    var lastKey: UInt32 = .max
-    var lastPage: Page?
-
-    @inline(__always)
-    func count(_ pc: UInt32, ticks: UInt64, interrupt: Bool) {
-        let key = pc >> 15
-        let page: Page
-        if key == lastKey, let p = lastPage { page = p } else {
-            if let p = pages[key] { page = p } else { page = Page(); pages[key] = page }
-            lastKey = key; lastPage = page
-        }
-        let i = Int((pc >> 2) & 8191)
-        page.ticks[i] &+= ticks
-        page.executions[i] &+= 1
-        totalTicks &+= ticks
-        if interrupt { interruptTicks &+= ticks }
-    }
-
-    public struct Entry: Sendable {
+    public struct Entry: Sendable, Decodable {
         public var address: UInt32
         public var ticks: UInt64
         public var executions: UInt32
     }
 
-    public struct Routine: Sendable {
+    public struct Routine: Sendable, Decodable {
         public var name: String
         public var ticks: UInt64
     }
@@ -60,24 +45,11 @@ public final class Profiler {
     /// The busiest `top` instructions, and routines grouped by the nearest
     /// symbol below (or by 4 KB page when there is none).
     public func report(top: Int, symbols: SymbolTable) -> Report {
-        var all: [Entry] = []
-        var byAddress: [UInt32: UInt64] = [:]
-        for (key, page) in pages {
-            for i in 0..<8192 where page.executions[i] != 0 {
-                let a = key << 15 | UInt32(i) << 2
-                all.append(Entry(address: a, ticks: page.ticks[i], executions: page.executions[i]))
-                byAddress[a] = page.ticks[i]
-            }
+        // (None if the debugger's been given another since.)
+        guard let r = try! arc_machine_profile(core.handle, top, symbols.handle).take().optional else {
+            return Report(totalTicks: 0, interruptTicks: 0, frames: 0, hottest: [], routines: [], ticksByAddress: [:])
         }
-        var routines: [String: UInt64] = [:]
-        for e in all {
-            let name = symbols.nearest(below: e.address, within: 4096)?.name ?? String(format: "&%X page", e.address & ~0xFFF)
-            routines[name, default: 0] += e.ticks
-        }
-        all.sort { $0.ticks > $1.ticks }
-        return Report(totalTicks: totalTicks, interruptTicks: interruptTicks, frames: frames,
-                      hottest: Array(all.prefix(top)),
-                      routines: routines.map { Routine(name: $0.key, ticks: $0.value) }.sorted { $0.ticks > $1.ticks },
-                      ticksByAddress: byAddress)
+        return Report(totalTicks: r[0].uint64, interruptTicks: r[1].uint64, frames: r[2].int, hottest: r[3].decoded(), routines: r[4].decoded(),
+                      ticksByAddress: Dictionary(uniqueKeysWithValues: r[5].list.map { ($0[0].uint32, $0[1].uint64) }))
     }
 }

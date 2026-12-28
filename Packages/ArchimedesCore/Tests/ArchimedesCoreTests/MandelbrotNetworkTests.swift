@@ -111,13 +111,13 @@ final class MandelbrotRig {
     /// A machine's MODE 12 picture, a colour a pixel: the 240 rows below
     /// the status lines, read from the screen memory the display shows.
     func picture(_ m: Machine) -> [UInt8] {
-        let memc = m.memc
+        let memc = m.memc, registers = memc.registers
         var bytes: [UInt8] = []
         bytes.reserveCapacity(320 * 256)
-        var p = memc.vinit
+        var p = registers.vinit
         for _ in 0 ..< 320 * 256 / 16 {
             for i in 0 ..< 16 { bytes.append(memc.debugRead(p &+ UInt32(i), space: .physical) ?? 0) }
-            p = p == memc.vend ? memc.vstart : p &+ 16
+            p = p == registers.vend ? registers.vstart : p &+ 16
         }
         let top = MandelbrotProtocol.imageTop
         return (top ..< top + MandelbrotProtocol.imageHeight).flatMap { y in

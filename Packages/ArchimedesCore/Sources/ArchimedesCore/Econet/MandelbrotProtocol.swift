@@ -1,3 +1,4 @@
+import CArc
 import Foundation
 
 // The Distributed Mandelbrot demo's own protocol (version 1, frozen in
@@ -96,27 +97,13 @@ public enum MandelbrotProtocol {
     /// Reads a frame's data (after Econet's four address bytes) as a message,
     /// checking it as a receiver does.
     public static func decode<Bytes: Collection<UInt8>>(_ bytes: Bytes) -> Result<MandelbrotMessage, DecodeError> {
-        let b = Array(bytes)
-        guard b.count >= headerLength else { return .failure(.tooShort(b.count)) }
-        guard b[0] == magic[0] && b[1] == magic[1] else { return .failure(.badMagic) }
-        guard b[2] == version else { return .failure(.badVersion(b[2])) }
-        var reader = Reader(bytes: b, at: 3)
-        let type = reader.u8()
-        let header = MandelbrotMessage.Header(runId: reader.u32(), messageId: reader.u16(), sender: reader.u8(), flags: reader.u8())
-        let declared = Int(reader.u16())
-        let received = b.count - headerLength
-        guard declared == received else { return .failure(.lengthMismatch(declared: declared, received: received)) }
-        let payload = Array(b[headerLength...])
-        switch MandelbrotMessage.Body.decode(type: type, payload: payload) {
-        case .success(let body): return .success(MandelbrotMessage(header: header, body: body))
-        case .failure(let error): return .failure(error)
-        }
+        MandelbrotMessage.reading { try Core.call("mandelbrot.decode", Data(bytes)).value }
     }
 }
 
 /// One of the protocol's messages: its header and what it says.
 public struct MandelbrotMessage: Sendable, Equatable {
-    public struct Header: Sendable, Equatable {
+    public struct Header: Sendable, Equatable, Codable {
         /// The render it's part of: the coordinator's start time (0 before
         /// a worker's first WELCOME).
         public var runId: UInt32
@@ -134,7 +121,7 @@ public struct MandelbrotMessage: Sendable, Equatable {
         }
     }
 
-    public struct Hello: Sendable, Equatable {
+    public struct Hello: Sendable, Equatable, Codable {
         /// 1 = worker.
         public var role: UInt8 = 1
         public var reserved: UInt8 = 0
@@ -146,7 +133,7 @@ public struct MandelbrotMessage: Sendable, Equatable {
         }
     }
 
-    public struct Welcome: Sendable, Equatable {
+    public struct Welcome: Sendable, Equatable, Codable {
         public var width: UInt16 = 640
         public var height: UInt16 = 240
         public var maxIterations: UInt16
@@ -158,7 +145,7 @@ public struct MandelbrotMessage: Sendable, Equatable {
         }
     }
 
-    public struct Assign: Sendable, Equatable {
+    public struct Assign: Sendable, Equatable, Codable {
         public var tileId: UInt16
         public var epoch: UInt16
         public var x: UInt16, y: UInt16, width: UInt8, height: UInt8
@@ -176,16 +163,11 @@ public struct MandelbrotMessage: Sendable, Equatable {
 
         /// The tile as the coordinator assigns it, in the default view.
         public static func standard(tile: Int, epoch: UInt16, maxIterations: UInt8 = 64) -> Assign {
-            let (x, y) = MandelbrotProtocol.origin(ofTile: tile)
-            return Assign(tileId: UInt16(tile), epoch: epoch, x: UInt16(x), y: UInt16(y),
-                          width: UInt8(MandelbrotProtocol.tileWidth), height: UInt8(MandelbrotProtocol.tileHeight),
-                          startReal: MandelbrotProtocol.viewLeft &+ Int32(x) &* MandelbrotProtocol.stepReal,
-                          startImag: MandelbrotProtocol.viewTop &+ Int32(y) &* MandelbrotProtocol.stepImag,
-                          stepReal: MandelbrotProtocol.stepReal, stepImag: MandelbrotProtocol.stepImag, maxIterations: maxIterations)
+            Core.ask("mandelbrot.standardAssign", tile, Int(epoch), Int(maxIterations)).decoded()
         }
     }
 
-    public struct TileResult: Sendable, Equatable {
+    public struct TileResult: Sendable, Equatable, Codable {
         public var tileId: UInt16
         public var epoch: UInt16
         public var x: UInt16, y: UInt16, width: UInt8, height: UInt8
@@ -200,7 +182,7 @@ public struct MandelbrotMessage: Sendable, Equatable {
         }
     }
 
-    public struct Ack: Sendable, Equatable {
+    public struct Ack: Sendable, Equatable, Codable {
         public var tileId: UInt16
         public var epoch: UInt16
         /// 0 = accepted (also for a resend of the accepted epoch), 1 =
@@ -211,17 +193,12 @@ public struct MandelbrotMessage: Sendable, Equatable {
             self.tileId = tileId; self.epoch = epoch; self.status = status
         }
 
-        public var statusText: String {
-            switch status {
-            case 0: "accepted"
-            case 1: "duplicate"
-            case 2: "stale"
-            default: "status \(status)"
-            }
-        }
+        public var statusText: String { Core.ask("mandelbrot.ackText", Args.fields(self)).value.string }
     }
 
     public enum Body: Sendable, Equatable {
+        private static let names = Dictionary(uniqueKeysWithValues: Core.ask("mandelbrot.bodyNames").value.list.map { ($0[0].uint8, $0[1].string) })
+
         case hello(Hello)
         case welcome(Welcome)
         /// The worker's station.
@@ -254,102 +231,7 @@ public struct MandelbrotMessage: Sendable, Equatable {
 
         public var name: String { Self.name(of: type) ?? "type \(type)" }
 
-        public static func name(of type: UInt8) -> String? {
-            switch type {
-            case 1: "HELLO"
-            case 2: "WELCOME"
-            case 3: "READY"
-            case 4: "ASSIGN"
-            case 5: "RESULT"
-            case 6: "ACK"
-            case 8: "COMPLETE"
-            case 11: "DISCOVER"
-            case 13: "START"
-            case 16: "STOP"
-            case 17: "STATUS"
-            default: nil
-            }
-        }
-
-        /// The payload's length for each type (RESULT's depends on its tile).
-        static func fixedLength(of type: UInt8) -> Int? {
-            switch type {
-            case 1: 4
-            case 2: 8
-            case 3: 1
-            case 4: 28
-            case 6: 5
-            case 8: 2
-            case 11: 4
-            case 13: 5
-            case 16: 4
-            case 17: 7
-            default: nil
-            }
-        }
-
-        static let resultHead = 11
-
-        static func decode(type: UInt8, payload p: [UInt8]) -> Swift.Result<Body, MandelbrotProtocol.DecodeError> {
-            guard let name = name(of: type) else { return .failure(.unknownType(type)) }
-            if let length = fixedLength(of: type), p.count != length {
-                return .failure(.wrongPayloadLength(type: name, expected: "\(length)", received: p.count))
-            }
-            var r = Reader(bytes: p, at: 0)
-            switch type {
-            case 1: return .success(.hello(Hello(role: r.u8(), reserved: r.u8(), numericFormats: r.u8(), workerVersion: r.u8())))
-            case 2:
-                return .success(.welcome(Welcome(width: r.u16(), height: r.u16(), maxIterations: r.u16(), tileWidth: r.u8(),
-                                                 tileHeight: r.u8())))
-            case 3: return .success(.ready(station: r.u8()))
-            case 4:
-                return .success(.assign(Assign(tileId: r.u16(), epoch: r.u16(), x: r.u16(), y: r.u16(), width: r.u8(), height: r.u8(),
-                                               startReal: r.i32(), startImag: r.i32(), stepReal: r.i32(), stepImag: r.i32(),
-                                               maxIterations: r.u8(), reserved: r.u8())))
-            case 5:
-                // 11 bytes, then width × height counts.
-                guard p.count >= resultHead else {
-                    return .failure(.wrongPayloadLength(type: name, expected: "11 + width × height", received: p.count))
-                }
-                let tile = r.u16(), epoch = r.u16(), x = r.u16(), y = r.u16(), width = r.u8(), height = r.u8(), format = r.u8()
-                let cells = Int(width) * Int(height)
-                guard p.count == resultHead + cells else {
-                    return .failure(.wrongPayloadLength(type: name, expected: "11 + \(width) × \(height) = \(resultHead + cells)",
-                                                        received: p.count))
-                }
-                return .success(.result(TileResult(tileId: tile, epoch: epoch, x: x, y: y, width: width, height: height, format: format,
-                                                   counts: Array(p[resultHead...]))))
-            case 6: return .success(.ack(Ack(tileId: r.u16(), epoch: r.u16(), status: r.u8())))
-            case 8: return .success(.complete(tiles: r.u16()))
-            case 11: return .success(.discover(nonce: r.u32()))
-            case 13: return .success(.start(nonce: r.u32(), coordinator: r.u8()))
-            case 16: return .success(.stop(nonce: r.u32()))
-            default:
-                return .success(.status(nonce: r.u32(), state: r.u8(), workerVersion: r.u8(), coordinator: r.u8()))
-            }
-        }
-
-        var payload: [UInt8] {
-            var w = Writer()
-            switch self {
-            case .hello(let m): w.u8(m.role); w.u8(m.reserved); w.u8(m.numericFormats); w.u8(m.workerVersion)
-            case .welcome(let m): w.u16(m.width); w.u16(m.height); w.u16(m.maxIterations); w.u8(m.tileWidth); w.u8(m.tileHeight)
-            case .ready(let station): w.u8(station)
-            case .assign(let m):
-                w.u16(m.tileId); w.u16(m.epoch); w.u16(m.x); w.u16(m.y); w.u8(m.width); w.u8(m.height)
-                w.i32(m.startReal); w.i32(m.startImag); w.i32(m.stepReal); w.i32(m.stepImag); w.u8(m.maxIterations); w.u8(m.reserved)
-            case .result(let m):
-                w.u16(m.tileId); w.u16(m.epoch); w.u16(m.x); w.u16(m.y); w.u8(m.width); w.u8(m.height); w.u8(m.format)
-                w.bytes += m.counts
-            case .ack(let m): w.u16(m.tileId); w.u16(m.epoch); w.u8(m.status)
-            case .complete(let tiles): w.u16(tiles)
-            case .discover(let nonce): w.u32(nonce)
-            case .start(let nonce, let coordinator): w.u32(nonce); w.u8(coordinator)
-            case .stop(let nonce): w.u32(nonce)
-            case .status(let nonce, let state, let worker, let coordinator): w.u32(nonce); w.u8(state); w.u8(worker); w.u8(coordinator)
-            }
-            return w.bytes
-        }
+        public static func name(of type: UInt8) -> String? { names[type] }
     }
 
     public var header: Header
@@ -364,112 +246,18 @@ public struct MandelbrotMessage: Sendable, Equatable {
 
     /// The message as a frame's data: the header, then the payload. (For
     /// tests: the guests write their own.)
-    public func encoded() -> [UInt8] {
-        let payload = body.payload
-        var w = Writer()
-        w.bytes = MandelbrotProtocol.magic
-        w.u8(MandelbrotProtocol.version); w.u8(body.type); w.u32(header.runId); w.u16(header.messageId)
-        w.u8(header.sender); w.u8(header.flags); w.u16(UInt16(clamping: payload.count))
-        return w.bytes + payload
-    }
+    public func encoded() -> [UInt8] { Core.ask("mandelbrot.encode", wire).value.bytes }
 
     /// One line, as the traffic lists it: "ASSIGN tile 17 (x 32, y 16)
     /// epoch 1 → station 2". `to` is the frame's destination.
     public func summary(to destination: UInt8? = nil) -> String {
-        let to = destination.map { " → station \($0)" } ?? ""
-        switch body {
-        case .hello(let m): return "HELLO from a \(m.role == 1 ? "worker" : "role \(m.role)"), version \(m.workerVersion)" + to
-        case .welcome(let m): return "WELCOME run \(runHex(header.runId)), max \(m.maxIterations) iterations" + to
-        case .ready(let station): return "READY station \(station)" + to
-        case .assign(let m): return "ASSIGN tile \(m.tileId) (x \(m.x), y \(m.y)) epoch \(m.epoch)" + to
-        case .result(let m): return "RESULT tile \(m.tileId) (x \(m.x), y \(m.y)) epoch \(m.epoch), \(m.counts.count) counts" + to
-        case .ack(let m): return "ACK tile \(m.tileId) epoch \(m.epoch): \(m.statusText)" + to
-        case .complete(let tiles): return "COMPLETE \(tiles) tiles" + to
-        case .discover: return "DISCOVER" + to
-        case .start(_, let coordinator): return "START for coordinator \(coordinator)" + to
-        case .stop: return "STOP" + to
-        case .status(_, let state, _, let coordinator):
-            return "STATUS \(Self.stateText(state)), " + (coordinator == 0 ? "no coordinator" : "coordinator \(coordinator)") + to
-        }
-    }
-
-    static func stateText(_ state: UInt8) -> String {
-        state == 2 ? "running" : state == 3 ? "stopping" : "state \(state)"
+        Core.ask("mandelbrot.summary", wire, Args.maybe(destination.map { Int($0) })).value.string
     }
 
     /// Every field, labelled, as the traffic's detail shows them.
     public var fields: [(label: String, value: String)] {
-        var list: [(String, String)] = [
-            ("Type", "\(body.name) (\(body.type))"),
-            ("Run", runHex(header.runId)),
-            ("Message", "\(header.messageId)"),
-            ("Sender", "station \(header.sender)"),
-        ]
-        if header.flags != 0 { list.append(("Flags", "&" + byteHex(header.flags))) }
-        switch body {
-        case .hello(let m):
-            list += [("Role", m.role == 1 ? "worker" : "\(m.role)"),
-                     ("Formats", m.numericFormats & 1 != 0 ? "4.28" : "&" + byteHex(m.numericFormats)),
-                     ("Worker version", "\(m.workerVersion)")]
-        case .welcome(let m):
-            list += [("Picture", "\(m.width) × \(m.height)"), ("Max iterations", "\(m.maxIterations)"),
-                     ("Tiles", "\(m.tileWidth) × \(m.tileHeight)")]
-        case .ready(let station):
-            list.append(("Station", "\(station)"))
-        case .assign(let m):
-            list += [("Tile", "\(m.tileId)"), ("Epoch", "\(m.epoch)"), ("Origin", "x \(m.x), y \(m.y)"),
-                     ("Size", "\(m.width) × \(m.height)"),
-                     ("Start", "\(fixed(m.startReal)) \(m.startImag < 0 ? "−" : "+") \(fixed(abs(m.startImag)))i"),
-                     ("Step", "\(fixed(m.stepReal)), \(fixed(m.stepImag))"), ("Max iterations", "\(m.maxIterations)")]
-        case .result(let m):
-            let total = m.counts.reduce(0) { $0 + Int($1) }
-            list += [("Tile", "\(m.tileId)"), ("Epoch", "\(m.epoch)"), ("Origin", "x \(m.x), y \(m.y)"),
-                     ("Size", "\(m.width) × \(m.height)"), ("Format", m.format == 1 ? "raw counts" : "\(m.format)"),
-                     ("Iterations", "\(total) in all, \(m.counts.min() ?? 0) to \(m.counts.max() ?? 0)")]
-        case .ack(let m):
-            list += [("Tile", "\(m.tileId)"), ("Epoch", "\(m.epoch)"), ("Status", "\(m.status): \(m.statusText)")]
-        case .complete(let tiles):
-            list.append(("Tiles", "\(tiles)"))
-        case .discover(let nonce):
-            list.append(("Nonce", runHex(nonce)))
-        case .start(let nonce, let coordinator):
-            list += [("Nonce", runHex(nonce)), ("Coordinator", "station \(coordinator)")]
-        case .stop(let nonce):
-            list.append(("Nonce", runHex(nonce)))
-        case .status(let nonce, let state, let worker, let coordinator):
-            list += [("Nonce", runHex(nonce)), ("State", Self.stateText(state)), ("Worker version", "\(worker)"),
-                     ("Coordinator", coordinator == 0 ? "none yet" : "station \(coordinator)")]
-        }
-        return list
+        Core.ask("mandelbrot.fields", wire).value.list.map { ($0[0].string, $0[1].string) }
     }
-}
-
-private func byteHex(_ value: UInt8) -> String { String(value, radix: 16, uppercase: true).leftPadded(2) }
-private func runHex(_ value: UInt32) -> String { "&" + String(value, radix: 16, uppercase: true).leftPadded(8) }
-private func fixed(_ value: Int32) -> String { String(format: "%.6f", MandelbrotProtocol.real(value)) }
-
-private extension String {
-    func leftPadded(_ width: Int) -> String {
-        count >= width ? self : String(repeating: "0", count: width - count) + self
-    }
-}
-
-/// Little-endian fields, read in order. The callers check the length first.
-private struct Reader {
-    let bytes: [UInt8]
-    var at: Int
-    mutating func u8() -> UInt8 { defer { at += 1 }; return bytes[at] }
-    mutating func u16() -> UInt16 { UInt16(u8()) | UInt16(u8()) << 8 }
-    mutating func u32() -> UInt32 { UInt32(u16()) | UInt32(u16()) << 16 }
-    mutating func i32() -> Int32 { Int32(bitPattern: u32()) }
-}
-
-private struct Writer {
-    var bytes: [UInt8] = []
-    mutating func u8(_ value: UInt8) { bytes.append(value) }
-    mutating func u16(_ value: UInt16) { bytes += [UInt8(value & 0xFF), UInt8(value >> 8)] }
-    mutating func u32(_ value: UInt32) { u16(UInt16(value & 0xFFFF)); u16(UInt16(value >> 16)) }
-    mutating func i32(_ value: Int32) { u32(UInt32(bitPattern: value)) }
 }
 
 // MARK: Frames
@@ -496,27 +284,75 @@ public struct MandelbrotReading: Sendable, Equatable {
 /// frame with its transaction's scout (which has the port: the data
 /// doesn't), and reads those on &C0 and &C1 as the demo's messages.
 public struct MandelbrotTraffic: Sendable {
-    /// Scouts on the demo's ports whose data hasn't come yet, by transaction.
-    private var scouts: [Int: UInt8] = [:]
+    private var reader = Boxed(arc_reader_new()!, copy: arc_reader_copy, free: arc_reader_free)
 
     public init() {}
 
     public mutating func read(_ frame: EconetFrame) -> MandelbrotReading? {
-        guard let transaction = frame.transaction else { return nil }
-        switch frame.kind {
-        case .scout:
-            if let port = frame.port, MandelbrotProtocol.ports.contains(port) {
-                scouts[transaction] = port
-                // Scouts that were never answered shouldn't pile up.
-                if scouts.count > 256, let oldest = scouts.keys.min() { scouts[oldest] = nil }
-            }
-            return nil
-        case .data:
-            guard let port = scouts.removeValue(forKey: transaction) else { return nil }
-            return MandelbrotReading(frame: frame.id, port: port, from: frame.transmitter, to: frame.destinationStation,
-                                     message: MandelbrotProtocol.decode(frame.payload))
-        case .acknowledgement, .broadcast, .unknown:
-            return nil
+        let handle = reader.unique()
+        let reading = try! Core.with([frame.wire]) { arc_reader_read(handle, $0, $1) }
+        return reading.optional.map(MandelbrotReading.init(wire:))
+    }
+}
+
+// How messages cross: a header's or a body's fields, and the body by its name.
+extension MandelbrotMessage {
+    static func reading(_ message: () throws -> Value) -> Result<MandelbrotMessage, MandelbrotProtocol.DecodeError> {
+        do { return .success(MandelbrotMessage(wire: try message())) } catch { return .failure(error as! MandelbrotProtocol.DecodeError) }
+    }
+
+    init(wire m: Value) {
+        self.init(header: m["header"]!.decoded(), body: Body(wire: m["body"]!))
+    }
+
+    var wire: Any { ["header": Args.fields(header), "body": body.wire] }
+}
+
+extension MandelbrotMessage.Body {
+    fileprivate init(wire b: Value) {
+        let (name, fields) = (b.raw as! [String: Any]).first!
+        let f = Value(raw: fields)
+        switch name {
+        case "hello": self = .hello(f.decoded())
+        case "welcome": self = .welcome(f.decoded())
+        case "ready": self = .ready(station: f["station"]!.uint8)
+        case "assign": self = .assign(f.decoded())
+        case "result": self = .result(f.decoded())
+        case "ack": self = .ack(f.decoded())
+        case "complete": self = .complete(tiles: f["tiles"]!.uint16)
+        case "discover": self = .discover(nonce: f["nonce"]!.uint32)
+        case "start": self = .start(nonce: f["nonce"]!.uint32, coordinator: f["coordinator"]!.uint8)
+        case "stop": self = .stop(nonce: f["nonce"]!.uint32)
+        default:
+            self = .status(nonce: f["nonce"]!.uint32, state: f["state"]!.uint8, workerVersion: f["workerVersion"]!.uint8,
+                           coordinator: f["coordinator"]!.uint8)
         }
+    }
+
+    fileprivate var wire: [String: Any] {
+        switch self {
+        case .hello(let h): ["hello": Args.fields(h)]
+        case .welcome(let w): ["welcome": Args.fields(w)]
+        case .ready(let station): ["ready": ["station": Int(station)]]
+        case .assign(let a): ["assign": Args.fields(a)]
+        case .result(let r): ["result": Args.fields(r)]
+        case .ack(let a): ["ack": Args.fields(a)]
+        case .complete(let tiles): ["complete": ["tiles": Int(tiles)]]
+        case .discover(let nonce): ["discover": ["nonce": Int(nonce)]]
+        case .start(let nonce, let coordinator): ["start": ["nonce": Int(nonce), "coordinator": Int(coordinator)]]
+        case .stop(let nonce): ["stop": ["nonce": Int(nonce)]]
+        case .status(let nonce, let state, let version, let coordinator):
+            ["status": ["nonce": Int(nonce), "state": Int(state), "workerVersion": Int(version), "coordinator": Int(coordinator)]]
+        }
+    }
+}
+
+extension MandelbrotReading {
+    fileprivate init(wire r: Value) {
+        frame = r["frame"]!.int
+        port = r["port"]!.uint8
+        from = r["from"]!.uint8
+        to = r["to"]?.uint8
+        message = r["error"].map { .failure($0.decoded(as: Fault.self).mandelbrot!) } ?? .success(MandelbrotMessage(wire: r["message"]!))
     }
 }

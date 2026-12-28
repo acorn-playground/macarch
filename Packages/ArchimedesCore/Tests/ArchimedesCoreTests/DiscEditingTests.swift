@@ -233,7 +233,7 @@ final class DiscEditingTests: XCTestCase {
             for i in 0..<added {
                 let e = try v.entry("Add\(i)", at: [])
                 XCTAssertEqual(try v.contents(of: e.name, at: []), [UInt8](repeating: UInt8(i & 0xFF), count: 9_000))
-                for x in try v.map.extents(e.address, length: e.length) {
+                for x in try v.extents(e.address, length: e.length) {
                     XCTAssertFalse(unusable.contains { $0.overlaps(x.start..<(x.start + x.count)) }, "\(name): Add\(i) is on a protection track")
                 }
             }
@@ -242,8 +242,8 @@ final class DiscEditingTests: XCTestCase {
             let after = tracks(), track = image.geometry.sectorsPerTrack * image.geometry.sectorSize
             for a in unusable {
                 for t in stride(from: a.lowerBound / track, to: a.upperBound / track, by: 1) {
-                    let p = store.place(t * image.geometry.sectorsPerTrack)
-                    XCTAssertEqual(after[p.track * 2 + p.side], before[p.track * 2 + p.side], "\(name): logical track \(t)")
+                    // (800 KB discs' sides take turns.)
+                    XCTAssertEqual(after[t], before[t], "\(name): logical track \(t)")
                 }
             }
         }
@@ -282,7 +282,7 @@ final class DiscEditingTests: XCTestCase {
         let v = try ADFSVolume(store: store)
         XCTAssertEqual(try v.check(), [])
         XCTAssertEqual(try v.contents(of: "Spread", at: []), spread)
-        XCTAssertGreaterThan(try v.map.extents(v.entry("Spread", at: []).address, length: spread.count).count, 1, "in several fragments")
+        XCTAssertGreaterThan(try v.extents(v.entry("Spread", at: []).address, length: spread.count).count, 1, "in several fragments")
         XCTAssertEqual(free - v.freeBytes, 300_032, "whole sectors")
         for i in stride(from: 1, to: 20, by: 2) { XCTAssertEqual(try v.contents(of: "F\(i)", at: []), [UInt8](repeating: UInt8(i), count: 30_000)) }
         XCTAssertEqual(try ADFSDiscReader.read(bytes: store.bytes).items.first { $0.path == ["Spread"] }?.data, spread)
