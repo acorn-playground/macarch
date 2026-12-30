@@ -8,7 +8,9 @@ use crate::cache::Arm3Cache;
 use crate::cmos::CmosRules;
 use crate::configuration::MachineConfiguration;
 use crate::debug::Debugger;
-use crate::econet::{EconetModule, LineState, LineStation, Symbol};
+use crate::econet::EconetModule;
+#[cfg(feature = "econet")]
+use crate::econet::{LineState, LineStation, Symbol};
 use crate::fdc765;
 use crate::floppy_drive::Drives;
 use crate::hd63463::Hd63463;
@@ -202,6 +204,9 @@ impl Machine {
             let Some(station) = u8::try_from(station).ok().filter(|s| (1..=254).contains(s)) else {
                 return bad("Econet station numbers go from 1 to 254".into());
             };
+            if cfg!(not(feature = "econet")) {
+                return bad("This was built without Econet".into());
+            }
             if !model.takes_econet() {
                 return bad(format!("The {} has no Econet header", model.display_name()));
             }
@@ -730,6 +735,7 @@ impl Machine {
 }
 
 /// On an Econet line, through its module. (Only machines with one are.)
+#[cfg(feature = "econet")]
 impl LineStation for Machine {
     fn station(&self) -> u8 {
         self.bus.econet.as_ref().map_or(0, |e| e.station)

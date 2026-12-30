@@ -19,6 +19,10 @@ pub mod cache;
 pub mod cmos;
 pub mod configuration;
 pub mod debug;
+#[cfg(feature = "econet")]
+pub mod econet;
+#[cfg(not(feature = "econet"))]
+#[path = "no_econet.rs"]
 pub mod econet;
 pub mod embedding;
 pub mod fdc765;
@@ -30,6 +34,10 @@ pub mod keyboard;
 pub mod launcher;
 pub mod machine;
 pub mod memc;
+#[cfg(feature = "drive-noises")]
+pub mod noise;
+#[cfg(not(feature = "drive-noises"))]
+#[path = "no_noise.rs"]
 pub mod noise;
 pub mod pointer_follower;
 pub mod reports;

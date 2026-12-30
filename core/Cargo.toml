@@ -5,7 +5,18 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+default = ["drive-noises", "econet"]
+# Both draw on other emulators' code (see the headers of noise.rs and
+# econet/mc6854.rs), so a program that can't include it can leave them out.
+drive-noises = []
+econet = []
+
 [dependencies]
 arc-media = { path = "../media" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+[[test]]
+name = "mandelbrot_worker"
+required-features = ["econet"]
