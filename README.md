@@ -209,6 +209,15 @@ node web/serve.mjs                                     # http://localhost:8080/
 See [docs/wasm.md](docs/wasm.md) for the design, ABI, tests and measurements.
 
 ## Licensing
+
+This project is publicly distributed under the GNU General Public License, version 3 or later.
+
+James Randall, as copyright holder, retains the right to distribute and license his original code under alternative terms, including incorporation into proprietary commercial products published under the Playable Things brand.
+
+Third-party components remain subject to their respective licences. This statement does not alter the rights granted to recipients under the GNU General Public License.
+
+The drive noises' code follows b2's, and the Econet chip's draws on MAME's and BeebEm's: see the headers of `core/src/noise.rs` and `core/src/econet/mc6854.rs`. The statement above covers only James Randall's original code.
+
 MacArch is free software under the GNU General Public License, version 3 (see `LICENSE`). The Rust and Swift code is original. The Rust crates the core uses are listed with their licences in `Licences/Rust crates.txt`, which `scripts/licences.sh` writes. See `docs/reference-audit.md` for how the reference emulators were used. ROMs and disc images are not distributed.
 
 ### Import and export a machine configuration
