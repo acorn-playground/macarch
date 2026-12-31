@@ -75,7 +75,7 @@ ARM3, ARM250, later A5000/A3010 machines, 82C711 controllers, expansion podules,
 Do not assume a fixed folder structure or specific emulator. Inventory actual contents. Likely useful upstream references, **only if present or independently consulted**, include:
 
 - **Eichhörnchen** — A3000 implementation, MIT licence; particularly relevant for hardware decomposition and testing philosophy: <https://github.com/RichardBrown384/Eichhoernchen>
-- **Arculator** — mature multi-machine compatibility reference, GPLv2; useful for observed behaviour, documentation and independent execution comparisons: <https://github.com/sarah-walker-pcem/arculator>
+- **Arculator**, by Sarah Walker — mature multi-machine compatibility reference, GPLv2; useful for observed behaviour, documentation and independent execution comparisons
 - **ArcEm** — additional independent Archimedes emulation lineage and hardware descriptions: <https://github.com/ArcEm-emu/ArcEm>
 
 **Audit before use.** Some projects may be GPLv2-only, older ARMulator-derived, or subject to additional contribution restrictions. Write down the licences, copyright notices and any file-level exceptions. If the destination project's intended licence is undecided, keep the original Swift implementation clearly separated from the references, record provenance, and choose a compatible release licence before publication. Do not present this spec as legal clearance to redistribute code.
@@ -465,8 +465,8 @@ No claim of completion without executable evidence, especially for the four game
 
 - Acorn A3000 Technical Reference Manual (hardware overview): <https://manualzilla.com/doc/6003113/acorn-a3000-technical-reference-manual>
 - Eichhörnchen reference project (MIT): <https://github.com/RichardBrown384/Eichhoernchen>
-- Arculator reference project (GPLv2 and upstream AI contribution restriction): <https://github.com/sarah-walker-pcem/arculator>
-- Arculator compatibility documentation (useful cross-check, not proof of identical image behaviour): <https://github.com/sarah-walker-pcem/arculator/blob/master/readme.txt>
+- Arculator reference project, by Sarah Walker (GPLv2 and upstream AI contribution restriction)
+- Arculator compatibility documentation, by Sarah Walker (useful cross-check, not proof of identical image behaviour)
 - ArcEm reference project: <https://github.com/ArcEm-emu/ArcEm>
 
 **Source note:** Links describe upstream projects and machine documentation. Local `references/` contents, exact disk formats, available ROMs and compatibility results must be verified by the coding agent inside this repository; they were not supplied with this specification.
