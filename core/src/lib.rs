@@ -36,7 +36,10 @@ pub mod machine;
 pub mod memc;
 #[cfg(feature = "drive-noises")]
 pub mod noise;
-#[cfg(not(feature = "drive-noises"))]
+#[cfg(all(not(feature = "drive-noises"), feature = "synth-drive-noises"))]
+#[path = "synth_noise.rs"]
+pub mod noise;
+#[cfg(not(any(feature = "drive-noises", feature = "synth-drive-noises")))]
 #[path = "no_noise.rs"]
 pub mod noise;
 pub mod pointer_follower;

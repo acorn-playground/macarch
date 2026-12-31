@@ -37,6 +37,7 @@ app: core
 
 test: core
 	cargo test --workspace
+	cargo test -p arc-core --lib --no-default-features --features synth-drive-noises
 	cd Packages/ArchimedesCore && swift test
 	swift test
 

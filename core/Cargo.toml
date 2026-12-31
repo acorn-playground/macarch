@@ -10,6 +10,9 @@ default = ["drive-noises", "econet"]
 # Both draw on other emulators' code (see the headers of noise.rs and
 # econet/mc6854.rs), so a program that can't include it can leave them out.
 drive-noises = []
+# For a program that leaves drive-noises out: noises synthesised by original
+# code (synth_noise.rs), with no recordings. If both are on, drive-noises wins.
+synth-drive-noises = []
 econet = []
 
 [dependencies]

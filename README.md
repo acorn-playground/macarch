@@ -216,7 +216,7 @@ James Randall, as copyright holder, retains the right to distribute and license 
 
 Third-party components remain subject to their respective licences. This statement does not alter the rights granted to recipients under the GNU General Public License.
 
-The drive noises' code follows b2's, and the Econet chip's draws on MAME's and BeebEm's: see the headers of `core/src/noise.rs` and `core/src/econet/mc6854.rs`. The statement above covers only James Randall's original code.
+The drive noises' code follows b2's, and the Econet chip's draws on MAME's and BeebEm's: see the headers of `core/src/noise.rs` and `core/src/econet/mc6854.rs`. Programs that can't include them can build `arc-core` with `default-features = false`, and add `synth-drive-noises` for synthesised drive noises (`core/src/synth_noise.rs`) that use neither b2's code nor any recordings. The statement above covers only James Randall's original code.
 
 MacArch is free software under the GNU General Public License, version 3 (see `LICENSE`). The Rust and Swift code is original. The Rust crates the core uses are listed with their licences in `Licences/Rust crates.txt`, which `scripts/licences.sh` writes. See `docs/reference-audit.md` for how the reference emulators were used. ROMs and disc images are not distributed.
 
