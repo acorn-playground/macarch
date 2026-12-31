@@ -16,4 +16,8 @@ ENV RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo PATH=/usr/local/ca
 RUN curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs \
     | sh -s -- -y --no-modify-path --profile minimal --default-toolchain 1.101.0
 
+# The Swift image has clang but no `cc`, which Rust links with by default.
+ENV CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=clang \
+    CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=clang
+
 WORKDIR /src
