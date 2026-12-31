@@ -148,17 +148,17 @@ fn real_chip_sets_are_known() {
 // MARK: ArcLibre, the free ROM MacArch ships
 
 fn arc_libre(size: &str) -> String {
-    common::in_repository(&format!("Apps/MacArch/Resources/ArcLibre/arclibre-0.10.0-{size}.rom"))
+    common::in_repository(&format!("Apps/MacArch/Resources/ArcLibre/arclibre-0.11.0-{size}.rom"))
 }
 
 #[test]
 fn arc_libre_is_recognised() {
     for (path, size) in [(arc_libre("2mb"), 2 << 20), (arc_libre("4mb"), 4 << 20)] {
         let image = RomImage::load(&[&path]).unwrap();
-        assert!(image.version_string.starts_with("ArcLibre 0.10.0 ("), "{}", image.version_string);
+        assert!(image.version_string.starts_with("ArcLibre 0.11.0 ("), "{}", image.version_string);
         assert_eq!(image.data.len(), size);
         let title = known(&image.sha256).map(|k| k.title);
-        assert_eq!(title, Some("ArcLibre 0.10.0"), "the bundled ArcLibre is a known ROM");
+        assert_eq!(title, Some("ArcLibre 0.11.0"), "the bundled ArcLibre is a known ROM");
         assert!(rom::is_os(&image.version_string));
         assert_eq!(scan_paths(&[path]).found.len(), 1, "it can be added as a ROM file");
     }

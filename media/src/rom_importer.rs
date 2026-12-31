@@ -57,7 +57,7 @@ pub struct Known {
 
 /// Dumps checked by hand against their machines (SHA-256 of the
 /// combined image, as MacArch stores it).
-pub const KNOWN: [Known; 9] = [
+pub const KNOWN: [Known; 11] = [
     Known {
         sha256: "e916a0b84a2c8d96d43731ec9a02c9dff31312c95bca725b2b60e7eb3bfe7384",
         title: "RISC OS 3.11",
@@ -102,6 +102,16 @@ pub const KNOWN: [Known; 9] = [
         sha256: "c359020f9218f4955935e3a2c3572e7aea1085e78dbb0c1b0c812f7d1caa7b2a",
         title: "ArcLibre 0.10.0",
         note: "Free ROM from RISC OS's public sources, with DOSFS, Alarm and printing, 7 Dec 2026 (4 MB)",
+    },
+    Known {
+        sha256: "ccd0832d38a925c9076d320e7423917656fdeadfd4fc74ccfaca57a5463bcba5",
+        title: "ArcLibre 0.11.0",
+        note: "Free ROM from RISC OS's public sources, 31 Dec 2026 (2 MB)",
+    },
+    Known {
+        sha256: "030ec613623cbca313afbc5dc1c0b545e7f6552975f104dae0b0811a8148b9f3",
+        title: "ArcLibre 0.11.0",
+        note: "Free ROM from RISC OS's public sources, with DOSFS, Alarm and printing, 31 Dec 2026 (4 MB)",
     },
 ];
 

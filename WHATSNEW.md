@@ -11,6 +11,7 @@ won't build a release without one.
 
 ## 0.6.2
 
+- **ArcLibre 0.11.0:** the free RISC OS that comes with MacArch is now [ArcLibre 0.11.0](https://github.com/acorn-playground/arclibre/releases/tag/v0.11.0), in which !Calc, !Configure and the palette window have new designs of their own. New machines get it; machines you've already made keep the ArcLibre they have.
 - **Level 4 File Server:** MacArch no longer includes Acorn's Level 4 File Server. The first time a network needs it, MacArch asks for your own disc image (Release 3's "Level 4" disc, or Issue 2's "FileServer" disc) and keeps a copy, so it asks only once. You can also make the network first and set the server up later. Networks you've already made keep working.
 - **!System and !Scrap:** the ones put on new hard discs are now ArcLibre's, rewritten with new icons and help. They do the same job, and hard discs you already have aren't changed.
 
