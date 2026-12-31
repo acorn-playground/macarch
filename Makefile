@@ -53,11 +53,6 @@ install: app
 	install -d $(SHAREDIR)/linuxarch/Classics $(SHAREDIR)/linuxarch/Covers
 	install -m 644 Apps/MacArch/Resources/Classics/classics.json $(SHAREDIR)/linuxarch/Classics/
 	install -m 644 Apps/MacArch/Resources/Covers/*.jpg $(SHAREDIR)/linuxarch/Covers/
-	@if [ -f Apps/MacArch/Resources/Level4.adf ]; then \
-		install -m 644 Apps/MacArch/Resources/Level4.adf $(SHAREDIR)/linuxarch/Level4.adf; \
-	else \
-		echo "(No Apps/MacArch/Resources/Level4.adf: file servers are set up from a Level 4 disc image chosen in the app.)"; \
-	fi
 	@if ls $(ARCLIBRE)/*.rom >/dev/null 2>&1; then \
 		install -d $(SHAREDIR)/linuxarch/ArcLibre && install -m 644 $(ARCLIBRE)/* $(SHAREDIR)/linuxarch/ArcLibre/; \
 	else \

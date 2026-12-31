@@ -469,12 +469,12 @@ final class NetworkSession: StationOwner {
         return node.startup?.cmosSettings ?? []
     }
 
-    /// Sets a file server up with Acorn's Level 4 File Server, which
-    /// LinuxArch includes (when it's built with it; otherwise from a Level 4
-    /// disc image the user chooses): a new hard disc with the server on it,
-    /// which starts when the machine does.
-    func setUpLevel4(_ id: UUID, parent: Widget?) {
-        guard Self.includedLevel4Disc != nil else {
+    /// Sets a file server up with Acorn's Level 4 File Server, from the
+    /// user's own disc image: a new hard disc with the server on it, which
+    /// starts when the machine does. Asks for the image the first time, or
+    /// for `another`.
+    func setUpLevel4(_ id: UUID, another: Bool = false, parent: Widget?) {
+        guard !another, Self.level4Disc != nil else {
             FileDialogs.open(parent: parent, title: "Acorn’s Level 4 File Server Disc", filters: [MachineController.discFilter]) { disc in
                 do { try self.setUpLevel4(id, disc: disc) } catch { Alerts.show(error, parent: parent) }
             }
@@ -493,30 +493,34 @@ final class NetworkSession: StationOwner {
             switch self {
             case .needsRISCOS3: "Level 4 File Server needs RISC OS 3.10 or later. Add a RISC OS 3 ROM in Preferences ▸ ROMs."
             case .noHardDisc(let model): "The \(model.rawValue) has no hard disc interface. Choose another model for the server."
-            case .missing: "LinuxArch's copy of the Level 4 File Server is missing: set the server up from your Level 4 disc image."
+            case .missing: "LinuxArch needs your disc image of Acorn's Level 4 File Server, which it doesn't include."
             }
         }
     }
 
-    /// The Level 4 File Server disc LinuxArch includes (Release 3's "Level
-    /// 4" disc), installed beside it or, run from the source tree, the Mac
-    /// app's. (It's git-ignored, as ROMs are: a build may not have it.)
-    static var includedLevel4Disc: [UInt8]? {
-        AppPaths.resource("Level4.adf").flatMap { FileManager.default.contents(atPath: $0.path) }.map { [UInt8]($0) }
+    /// Where the user's Level 4 disc image is kept once they've chosen it.
+    private nonisolated static var level4DiscPath: String { (AppSettings.supportDirectory as NSString).appendingPathComponent("Level4.adf") }
+
+    /// The user's own Level 4 disc image, if they've chosen one before.
+    nonisolated static var level4Disc: [UInt8]? {
+        FileManager.default.contents(atPath: level4DiscPath).map { [UInt8]($0) }.flatMap { Level4.isLevel4Disc($0) ? $0 : nil }
+    }
+
+    /// Keeps a copy of a Level 4 disc image, to set servers up from; an
+    /// image of anything else is refused.
+    static func rememberLevel4Disc(_ disc: URL) throws {
+        guard let data = FileManager.default.contents(atPath: disc.path) else { throw MediaError.unreadable(disc.path) }
+        guard Level4.isLevel4Disc([UInt8](data)) else { throw Level4.SetupError.notLevel4 }
+        try FileManager.default.createDirectory(atPath: AppSettings.supportDirectory, withIntermediateDirectories: true)
+        try data.write(to: URL(fileURLWithPath: level4DiscPath), options: .atomic)
     }
 
     /// Sets up the server, from the Level 4 disc image at `disc` (nil: the
-    /// one LinuxArch includes). A server that's on restarts, and so do the
+    /// one chosen before). A server that's on restarts, and so do the
     /// machines that boot from it.
     func setUpLevel4(_ id: UUID, disc: URL?) throws {
-        let bytes: [UInt8]
-        if let disc {
-            guard let read = FileManager.default.contents(atPath: disc.path).map({ [UInt8]($0) }) else { throw MediaError.unreadable(disc.path) }
-            bytes = read
-        } else {
-            guard let included = Self.includedLevel4Disc else { throw Level4Problem.missing }
-            bytes = included
-        }
+        if let disc { try Self.rememberLevel4Disc(disc) }
+        guard let bytes = Self.level4Disc else { throw Level4Problem.missing }
         let wasOn = isOn(id)
         var project = self.project
         try Self.installLevel4(id, in: &project, package: url, disc: bytes)

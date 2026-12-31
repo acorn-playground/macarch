@@ -208,6 +208,7 @@ struct WelcomeScreen: View {
 
     /// A new network from a template, opened.
     private func make(_ template: NetworkTemplate) {
+        guard NetworkSession.readyForLevel4(template) else { return }
         let url = RecentNetworks.newURL(named: template.title)
         do {
             try NetworkPackage.create(template, at: url)

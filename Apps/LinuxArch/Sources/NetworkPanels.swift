@@ -207,9 +207,7 @@ final class NetworkInspectorView {
                 server.append(UI.hbox(spacing: 6, [UI.image(icon: "object-select-symbolic"), UI.label("Level 4 File Server set up")]))
                 server.append(note("Its hard disc starts the server when the machine does, and the server shares that disc. On the other machines, *I AM SYST at the command line logs on (no password); in the desktop, the Econet icon on the icon bar logs on and opens the server."))
             } else {
-                server.append(note(NetworkSession.includedLevel4Disc == nil
-                    ? "A file server is an Archimedes running Acorn’s Level 4 File Server, which shares its hard disc with the other machines. Set Up Level 4 makes it one from your Level 4 disc image, with a hard disc that starts it."
-                    : "A file server is an Archimedes running Acorn’s Level 4 File Server, which shares its hard disc with the other machines. Set Up Level 4 makes it one: LinuxArch includes Level 4, and makes a hard disc that starts it."))
+                server.append(note("A file server is an Archimedes running Acorn’s Level 4 File Server, which shares its hard disc with the other machines. Set Up Level 4 makes it one, with a hard disc that starts it. LinuxArch doesn’t include Level 4: it asks for your own disc image the first time."))
             }
             let setUp = UI.button(node.runsLevel4 == true ? "Set Up Again" : "Set Up Level 4") { [weak self] in
                 session.setUpLevel4(id, parent: self?.studio?.window)
@@ -217,6 +215,14 @@ final class NetworkInspectorView {
             setUp.setTooltip("Makes a new hard disc for the server with Level 4 on it. The server’s old hard disc is replaced.")
             setUp.align(horizontal: GTK_ALIGN_START)
             server.append(setUp)
+            if NetworkSession.level4Disc != nil {
+                let another = UI.button("Use Another Level 4 Disc…") { [weak self] in
+                    session.setUpLevel4(id, another: true, parent: self?.studio?.window)
+                }
+                another.setTooltip("Sets the server up from a different disc image, and uses that one from now on.")
+                another.align(horizontal: GTK_ALIGN_START)
+                server.append(another)
+            }
             server.append(note("RISC OS 3.10 and 3.11 machines should load !NetUtils (it’s on the server) before copying files of 128K or more: without it, they can be corrupted."))
             section("File Server", server)
         }

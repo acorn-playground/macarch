@@ -16,7 +16,7 @@
 # (Apps/LinuxArch/docker/Dockerfile); on Apple silicon, amd64 runs under
 # emulation (Rosetta), so it's slower. The container builds a copy, in
 # build/linux-src, of the files git tracks plus ArcLibre's ROMs and extras
-# disc and the Level 4 disc (which git ignores), so nothing else in the tree
+# disc (which git ignores), so nothing else in the tree
 # (Acorn's ROMs, disc images) goes in. (It's copied here rather than in the container: Ubuntu's tar opens files
 # with openat2, which Rosetta lacks.) Swift's build folder is kept in a Docker
 # volume for each architecture, macarch-linux-build-ARCH, so later builds are
@@ -40,7 +40,7 @@ NOTES=$(awk -v v="$VERSION" '
 
 docker info >/dev/null 2>&1 || { echo "release-linux: Docker isn't running" >&2; exit 1; }
 
-EXTRAS="$(ls Apps/MacArch/Resources/ArcLibre/*.rom Apps/MacArch/Resources/ArcLibre/*.adf) Apps/MacArch/Resources/Level4.adf"
+EXTRAS="$(ls Apps/MacArch/Resources/ArcLibre/*.rom Apps/MacArch/Resources/ArcLibre/*.adf)"
 for extra in $EXTRAS; do
     [ -f "$extra" ] || { echo "release-linux: $extra is missing" >&2; exit 1; }
 done

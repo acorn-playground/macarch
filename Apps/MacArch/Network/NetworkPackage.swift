@@ -40,10 +40,12 @@ enum NetworkPackage {
     }
 
     /// A new network from a template, saved at `url`, ready to use: its
-    /// file server has Level 4 set up (MacArch includes it), and a demo's
-    /// machines have their discs.
+    /// file server has Level 4 set up, if there's a disc image of the user's
+    /// to do it from (otherwise it's set up later, from the studio), and a
+    /// demo's machines have their discs.
     @MainActor @discardableResult
-    static func create(_ template: NetworkTemplate, named name: String? = nil, at url: URL) throws -> NetworkProject {
+    static func create(_ template: NetworkTemplate, named name: String? = nil, at url: URL,
+                       level4Disc: [UInt8]? = NetworkSession.level4Disc) throws -> NetworkProject {
         var project = template.makeProject()
         if let name, !name.isEmpty { project.name = name }
         try FileManager.default.createDirectory(at: mediaURL(in: url), withIntermediateDirectories: true)
@@ -53,9 +55,8 @@ enum NetworkPackage {
                                                   geometry: HardDiscGeometry.idePresets[0].geometry)
             project[guide.id]?.hardDiscs[0] = MediaReference(storedName: String(name), displayName: "Guide", originalPath: nil)
         }
-        if let server = project.nodes.first(where: { $0.kind == .fileServer }) {
-            guard let disc = NetworkSession.includedLevel4Disc else { throw NetworkSession.Level4Problem.missing }
-            try NetworkSession.installLevel4(server.id, in: &project, package: url, disc: disc)
+        if let server = project.nodes.first(where: { $0.kind == .fileServer }), let level4Disc {
+            try NetworkSession.installLevel4(server.id, in: &project, package: url, disc: level4Disc)
         }
         try save(project, to: url)
         return project
@@ -133,6 +134,9 @@ enum NetworkTemplate: String, CaseIterable, Identifiable {
         case .empty: "square.dashed"
         }
     }
+
+    /// Whether its file server needs Acorn's Level 4 File Server.
+    var hasFileServer: Bool { self == .schoolClassroom || self == .distributedMandelbrot }
 
     /// Canvas spacing between machines.
     static let spacing = 260.0

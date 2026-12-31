@@ -9,6 +9,10 @@ release's section for the GitHub release and Sparkle's update window, and
 won't build a release without one.
 -->
 
+## 0.6.2
+
+- **Level 4 File Server:** MacArch no longer includes Acorn's Level 4 File Server. The first time a network needs it, MacArch asks for your own disc image (Release 3's "Level 4" disc, or Issue 2's "FileServer" disc) and keeps a copy, so it asks only once. You can also make the network first and set the server up later. Networks you've already made keep working.
+
 ## 0.6.1
 
 - **Opening files from Finder:** with MacBeeb or MacElk installed too, ADFS disc images and BASIC programs now offer every app that can open them in Finder's Open With, whichever you installed last. MacArch opens ADFS discs (`.adf`, `.adl`, `.adm` and `.ads`) unless you choose otherwise, or another kind of app, such as an Amiga emulator, has claimed them. To change which, select a file in Finder, choose File ▸ Get Info, pick an app under Open With and click Change All…. Update all the apps you have for this to work fully.

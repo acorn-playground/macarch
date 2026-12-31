@@ -399,6 +399,10 @@ enum SelfTest {
         let url = folder.appendingPathComponent(template.title).appendingPathExtension(NetworkPackage.fileExtension)
         try? FileManager.default.removeItem(at: url)
         var report = ""
+        // MACARCH_SELFTEST_LEVEL4=<Level 4 disc image>: the file server is set up from it.
+        if let disc = env["MACARCH_SELFTEST_LEVEL4"] {
+            do { try NetworkSession.rememberLevel4Disc(URL(fileURLWithPath: disc)) } catch { report += "level 4 disc: \(error)\n" }
+        }
         do { try NetworkPackage.create(template, at: url) } catch { report += "create failed: \(error)\n" }
         NotificationCenter.default.post(name: NetworkStudioCommands.openRequest, object: url)
         var seconds = Double(env["MACARCH_SELFTEST_NETWORK_SECONDS"] ?? "") ?? 30
@@ -408,7 +412,7 @@ enum SelfTest {
             seconds -= 1
             NetworkSession.opened(url)?.network.setSpeedLimited(false)
         }
-        // MACARCH_SELFTEST_LEVEL4=<Level 4 disc image>: the file server is set up from it.
+        // And set up again, in the open network.
         if let disc = env["MACARCH_SELFTEST_LEVEL4"] {
             try? await Task.sleep(for: .seconds(2))
             seconds -= 2

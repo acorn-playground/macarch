@@ -214,7 +214,9 @@ final class AppMachineDirectory: MachineDirectory, @unchecked Sendable {
             RecentNetworks.shared.add(url)
             // And its window, for the person watching.
             NotificationCenter.default.post(name: NetworkStudioCommands.openRequest, object: url)
-            return ToolOutput("Opened \"\(session.project.name)\" (\(url.path)):\n" + status(session))
+            return ToolOutput("Opened \"\(session.project.name)\" (\(url.path)):\n" + status(session)
+                              + (session.project.nodes.contains { $0.kind == .fileServer && $0.runsLevel4 != true }
+                                 ? "\nThe file server isn't set up: use network_set_up_level4 with the path of the user's Level 4 disc image." : ""))
         } catch {
             throw ToolError(message: "open_failed: \(error)")
         }

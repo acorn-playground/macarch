@@ -38,8 +38,6 @@ rm -f build/AppIcon-partial.plist
 cp WHATSNEW.md "$APP/Contents/Resources/WhatsNew.md"
 # The licences of the Rust crates in the core.
 cp "Licences/Rust crates.txt" "$APP/Contents/Resources/"
-# Acorn's Level 4 File Server (Release 3's "Level 4" disc), which network templates' file servers are built from.
-cp Apps/MacArch/Resources/Level4.adf "$APP/Contents/Resources/Level4.adf"
 # ArcLibre, the free RISC OS ROM, with its licences, so MacArch works without one of Acorn's.
 ditto Apps/MacArch/Resources/ArcLibre "$APP/Contents/Resources/ArcLibre"
 # MAME's recordings of a 3.5" floppy drive (CC0), for the drives' noises.

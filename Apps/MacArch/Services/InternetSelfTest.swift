@@ -50,6 +50,8 @@ enum InternetSelfTest {
             let url = folder.appendingPathComponent("\(host ? "Host" : "Guest").\(NetworkPackage.fileExtension)")
             if host {
                 // The Distributed Mandelbrot's server and Guide, without its workers.
+                // The server needs MACARCH_SELFTEST_LEVEL4, a Level 4 disc image.
+                if let disc = env["MACARCH_SELFTEST_LEVEL4"] { try? NetworkSession.rememberLevel4Disc(URL(fileURLWithPath: disc)) }
                 guard var project = try? NetworkPackage.create(.distributedMandelbrot, at: url) else { return finish() }
                 project.nodes.removeAll { $0.name.hasPrefix("Worker") }
                 try? NetworkPackage.save(project, to: url)

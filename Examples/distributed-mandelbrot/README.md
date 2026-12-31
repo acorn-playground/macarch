@@ -11,8 +11,9 @@ RISC OS's own Econet module. [protocol.md](protocol.md) is the contract.
 
 1. File ▸ New Network… ▸ **Distributed Mandelbrot**: a Guide (an A5000 on
    station 1), four A3000 workers (stations 2-5), a file server on
-   station 254 and a clock. The server comes set up: Level 4 (MacArch
-   includes it) on its hard disc, with the demo's programs in `$.LIBRARY`.
+   station 254 and a clock. The server needs Acorn's Level 4 File
+   Server: MacArch asks for your own disc image the first time, and makes the
+   server's hard disc from it, with the demo's programs in `$.LIBRARY`.
 2. The server takes about 30 s to start; the workers and the Guide wait
    for it. Then the workers boot from the network into `Worker` and wait
    for a coordinator, and the Guide boots from its own hard disc, logs on

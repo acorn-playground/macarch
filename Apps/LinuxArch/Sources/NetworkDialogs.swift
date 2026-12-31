@@ -107,7 +107,30 @@ final class NetworkStartWindow {
         gtk_window_close(window.cast())
     }
 
+    /// Makes the network, first asking for the user's Level 4 disc image if
+    /// its file server needs one and LinuxArch hasn't got it.
     private func create(_ template: NetworkTemplate) {
+        guard template.hasFileServer, NetworkSession.level4Disc == nil else { return make(template) }
+        Alerts.ask("This network’s file server needs Acorn’s Level 4 File Server",
+                   "LinuxArch doesn’t include it, so you need your own disc image. LinuxArch keeps a copy, and asks only once. You can also make the network now and set the server up later.",
+                   responses: [("cancel", "Cancel"), ("later", "Set Up Later"), ("choose", "Choose Disc Image…")], parent: window) { answer in
+            switch answer {
+            case "later": self.make(template)
+            case "choose":
+                FileDialogs.open(parent: self.window, title: "Acorn’s Level 4 File Server Disc", filters: [MachineController.discFilter]) { disc in
+                    do {
+                        try NetworkSession.rememberLevel4Disc(disc)
+                        self.make(template)
+                    } catch {
+                        Alerts.show(error, parent: self.window)
+                    }
+                }
+            default: break
+            }
+        }
+    }
+
+    private func make(_ template: NetworkTemplate) {
         let url = RecentNetworks.newURL(named: template.title)
         do {
             try NetworkPackage.create(template, at: url)

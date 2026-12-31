@@ -188,13 +188,17 @@ struct MachineInspector: View {
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     } else {
-                        Text("A file server is an Archimedes running Acorn's Level 4 File Server, which shares its hard disc with the other machines. Set Up Level 4 makes it one: MacArch includes Level 4, and makes a hard disc that starts it.")
+                        Text("A file server is an Archimedes running Acorn's Level 4 File Server, which shares its hard disc with the other machines. Set Up Level 4 makes it one, with a hard disc that starts it. MacArch doesn't include Level 4: it asks for your own disc image the first time.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Button(node.runsLevel4 == true ? "Set Up Again" : "Set Up Level 4") { session.setUpLevel4(node.id) }
                         .help("Makes a new hard disc for the server with Level 4 on it. The server's old hard disc is replaced.")
+                    if NetworkSession.level4Disc != nil {
+                        Button("Use Another Level 4 Disc…") { session.setUpLevel4(node.id, another: true) }
+                            .help("Sets the server up from a different disc image, and uses that one from now on.")
+                    }
                     Text("RISC OS 3.10 and 3.11 machines should load !NetUtils (it's on the server) before copying files of 128K or more: without it, they can be corrupted.")
                         .font(.caption)
                         .foregroundStyle(.secondary)

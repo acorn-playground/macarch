@@ -64,6 +64,7 @@ struct NetworkStartView: View {
     }
 
     private func create(_ template: NetworkTemplate) {
+        guard NetworkSession.readyForLevel4(template) else { return }
         let url = RecentNetworks.newURL(named: template.title)
         do {
             try NetworkPackage.create(template, at: url)
