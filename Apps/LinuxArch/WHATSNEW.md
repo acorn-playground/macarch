@@ -10,6 +10,7 @@ The app shows the sections since the version a user last ran.
 ## 0.6.2
 
 - **Level 4 File Server:** LinuxArch no longer includes Acorn's Level 4 File Server. The first time a network needs it, LinuxArch asks for your own disc image (Release 3's "Level 4" disc, or Issue 2's "FileServer" disc) and keeps a copy, so it asks only once. You can also make the network first and set the server up later. Networks you've already made keep working.
+- **!System and !Scrap:** the ones put on new hard discs are now ArcLibre's, rewritten with new icons and help. They do the same job, and hard discs you already have aren't changed.
 
 ## 0.6.1 — 23 December 2026
 

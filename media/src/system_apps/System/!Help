@@ -1,0 +1,22 @@
+!System - a shared shelf for modules
+
+Many programs rely on relocatable modules: small pieces of software
+that add features to the computer. !System keeps one copy of each
+where every program can find it. It has no window of its own.
+
+If a program says that it cannot find System, or that System
+resources are missing:
+
+  1. Open the directory display that contains !System. Seeing it is
+     normally enough for the computer to know where it is.
+  2. Start the program again.
+
+If you have more than one !System, the first one seen is used. To
+use a different one, double-click on it. It is best to keep only one.
+
+If a program says that a module is missing or too old, the program's
+supplier should have provided a newer one. Follow the instructions
+that came with the program to add it to !System.
+
+Do not remove modules from !System unless you are certain that none
+of your programs needs them.
