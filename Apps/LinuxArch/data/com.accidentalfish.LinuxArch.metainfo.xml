@@ -56,7 +56,7 @@
     <mediatype>application/x-macarch-state</mediatype>
   </provides>
   <releases>
-    <release version="0.6.2" date="2026-12-31">
+    <release version="0.6.2" date="2027-01-01">
       <description>
         <p>ArcLibre 0.11.0, with new designs for !Calc, !Configure and the palette window; and Acorn's Level 4 File Server is no longer included, so networks that use it ask for your own disc.</p>
       </description>
