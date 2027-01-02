@@ -7,6 +7,10 @@ line of introduction if wanted, then "- " bullets. Inline Markdown is fine.
 The app shows the sections since the version a user last ran.
 -->
 
+## 0.6.3
+
+- **Cleaner sound:** games that use several sound channels no longer have a faint hiss on each note. It was noise too high to hear, which LinuxArch was letting back in at a lower pitch on its way to your speakers or headphones. Recordings have the fix too.
+
 ## 0.6.2
 
 - **ArcLibre 0.11.0:** the free RISC OS that comes with LinuxArch is now [ArcLibre 0.11.0](https://github.com/acorn-playground/arclibre/releases/tag/v0.11.0), in which !Calc, !Configure and the palette window have new designs of their own. New machines get it; machines you've already made keep the ArcLibre they have.
