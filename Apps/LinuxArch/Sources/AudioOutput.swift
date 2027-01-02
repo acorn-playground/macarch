@@ -20,7 +20,7 @@ final class AudioOutput: AudioSink, @unchecked Sendable {
         set { lock.lock(); mutedFlag = newValue; lock.unlock() }
     }
 
-    private var resampler = BoxResampler(outputRate: 48_000)
+    private var resampler = Resampler(outputRate: 48_000)
 
     func start() {
         guard stream == nil else { return }

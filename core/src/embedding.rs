@@ -8,7 +8,7 @@
 //! launcher and video the app uses.
 
 use crate::arm::clock;
-use crate::audio::BoxResampler;
+use crate::audio::Resampler;
 use crate::configuration::MachineConfiguration;
 use crate::launcher::ClassicLauncher;
 use crate::machine::{Machine, StopReason};
@@ -99,7 +99,7 @@ pub struct EmbeddedMachine {
     launcher: Option<ClassicLauncher>,
     launcher_due: u64,
     pub picture: Picture,
-    resampler: Option<BoxResampler>,
+    resampler: Option<Resampler>,
     samples: Vec<f32>,
     /// Steers RISC OS's pointer to the host's (`follow_pointer`).
     follower: PointerFollower,
@@ -374,7 +374,7 @@ impl EmbeddedMachine {
 
     /// Sets the rate audio is resampled to (0 turns audio off).
     pub fn set_audio_rate(&mut self, rate: f64) {
-        self.resampler = (rate > 0.0).then(|| BoxResampler::new(rate, 2.0));
+        self.resampler = (rate > 0.0).then(|| Resampler::new(rate, 2.0));
         self.samples.clear();
         let audio = &mut self.machine.bus.vidc.audio;
         audio.clear();

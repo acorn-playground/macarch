@@ -122,17 +122,18 @@ final class AudioTests: XCTestCase {
     /// Regression: 1-channel RISC OS sound (48 µs, 20.8 kHz) must be
     /// upsampled, not emitted one host sample per guest byte.
     func testResamplerUpsamplesSlowGuestRate() {
-        var r = BoxResampler(outputRate: 48_000, gain: 1)
+        var r = Resampler(outputRate: 48_000, gain: 1)
         var out: [Float] = []
         for _ in 0..<20_833 { r.push(left: 0.5, right: -0.5, inputRate: 1_000_000 / 48) { l, _ in out.append(l) } }
         XCTAssertEqual(Double(out.count), 48_000, accuracy: 2)
-        XCTAssertTrue(out.allSatisfy { abs($0 - 0.5) < 1e-4 })
+        // (The filter takes 32 samples to get there.)
+        XCTAssertTrue(out.dropFirst(32).allSatisfy { abs($0 - 0.5) < 1e-3 })
     }
 
-    func testResamplerDownsamplesAndAverages() {
-        var r = BoxResampler(outputRate: 48_000, gain: 1)
+    func testResamplerRemovesWhatTheHostCantPlay() {
+        var r = Resampler(outputRate: 48_000, gain: 1)
         var out: [Float] = []
-        // 8 channels at 6 µs per byte: alternating +1/-1 averages to ~0.
+        // 8 channels at 6 µs per byte: alternating +1/-1 is 83 kHz.
         for i in 0..<166_666 { r.push(left: i & 1 == 0 ? 1 : -1, right: 0, inputRate: 1_000_000 / 6) { l, _ in out.append(l) } }
         XCTAssertEqual(Double(out.count), 48_000, accuracy: 2)
         XCTAssertLessThan(out.map { abs($0) }.max()!, 0.3)

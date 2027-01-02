@@ -50,7 +50,7 @@ func flag(_ name: String) -> Bool { args.contains(name) }
 final class WAVCapture: AudioSink {
     var samples: [Int16] = []
     let rate: Double = 48_000
-    var resampler = BoxResampler(outputRate: 48_000)
+    var resampler = Resampler(outputRate: 48_000)
     func audioSamples(left: Float, right: Float, count: Int, sampleRate: Double) {
         resampler.push(left: left, right: right, inputRate: sampleRate) { l, r in
             samples.append(Int16(l * 32767)); samples.append(Int16(r * 32767))

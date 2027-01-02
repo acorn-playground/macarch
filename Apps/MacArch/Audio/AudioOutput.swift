@@ -20,12 +20,12 @@ final class AudioOutput: AudioSink, @unchecked Sendable {
     private(set) var producedFrames = 0
     private(set) var engineError: String?
 
-    private var resampler = BoxResampler(outputRate: 48_000)
+    private var resampler = Resampler(outputRate: 48_000)
 
     func start() {
         let fmt = engine.outputNode.outputFormat(forBus: 0)
         hostRate = fmt.sampleRate > 0 ? fmt.sampleRate : 48_000
-        resampler = BoxResampler(outputRate: hostRate)
+        resampler = Resampler(outputRate: hostRate)
         let stereo = AVAudioFormat(standardFormatWithSampleRate: hostRate, channels: 2)!
         let node = AVAudioSourceNode(format: stereo) { [weak self] _, _, frameCount, abl -> OSStatus in
             guard let self else { return noErr }

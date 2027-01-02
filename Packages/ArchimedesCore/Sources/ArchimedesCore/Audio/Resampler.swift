@@ -1,10 +1,10 @@
 import CArc
 
-/// Area-averaging (box filter) resampler from the VIDC byte rate to a fixed
-/// host rate. Each guest sample covers outputRate/inputRate output samples:
-/// more than one when upsampling (1 channel at 48 µs is 20.8 kHz), a fraction
-/// when downsampling (4 or 8 channels give 83–166 kHz byte rates).
-public struct BoxResampler {
+/// Resampler from the VIDC byte rate to a fixed host rate, either of which can
+/// be the higher (1 channel at 48 µs is 20.8 kHz; 4 or 8 give 83–166 kHz). It
+/// low-passes what it's given, so that the images VIDC leaves above half the
+/// host's rate don't fold back as a hiss. The output's 16 samples late.
+public struct Resampler {
     public let outputRate: Double
     /// VIDC time-multiplexes channels, so each of N channels reaches the DAC
     /// 1/N of the time and centre-panned output peaks at half scale.

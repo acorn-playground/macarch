@@ -5,7 +5,7 @@ use crate::discs::{ArcFloppy, share, share_list};
 use crate::wire::{self, Blob, Configuration, Fault, Json, Maybe, WireRom};
 use crate::{Answer, ArcReply, Args, answer, debugger, done, give, maybe, slice, string, unknown};
 use arc_core::arm::{Mode, PC_MASK};
-use arc_core::audio::{BoxResampler, Samples};
+use arc_core::audio::{Resampler, Samples};
 use arc_core::launcher::{ClassicLauncher, LaunchEvent};
 use arc_core::machine::{InputAction, InputEvent, Machine, Run, StopReason};
 use arc_core::memc::Space;
@@ -321,12 +321,12 @@ pub unsafe extern "C" fn arc_machine_sound_taken(m: *mut Machine) {
     unsafe { &mut *m }.bus.vidc.audio.clear();
 }
 
-/// Resamples a guest sample to the host's rate: see `BoxResampler`. Answers
+/// Resamples a guest sample to the host's rate: see `Resampler`. Answers
 /// how many pairs of samples went into `out`, which has room for `room` of
 /// them (output_rate / input_rate + 1 is always enough).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn arc_resample(
-    r: *mut BoxResampler,
+    r: *mut Resampler,
     left: f32,
     right: f32,
     input_rate: f64,
@@ -344,22 +344,22 @@ pub unsafe extern "C" fn arc_resample(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn arc_resampler_new(output_rate: f64, gain: f32) -> *mut BoxResampler {
-    Box::into_raw(Box::new(BoxResampler::new(output_rate, gain)))
+pub extern "C" fn arc_resampler_new(output_rate: f64, gain: f32) -> *mut Resampler {
+    Box::into_raw(Box::new(Resampler::new(output_rate, gain)))
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn arc_resampler_copy(r: *const BoxResampler) -> *mut BoxResampler {
+pub unsafe extern "C" fn arc_resampler_copy(r: *const Resampler) -> *mut Resampler {
     Box::into_raw(Box::new(unsafe { &*r }.clone()))
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn arc_resampler_set_gain(r: *mut BoxResampler, gain: f32) {
+pub unsafe extern "C" fn arc_resampler_set_gain(r: *mut Resampler, gain: f32) {
     unsafe { (*r).gain = gain }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn arc_resampler_free(r: *mut BoxResampler) {
+pub unsafe extern "C" fn arc_resampler_free(r: *mut Resampler) {
     drop(unsafe { Box::from_raw(r) });
 }
 

@@ -21,7 +21,7 @@ final class VideoRecorder: AudioSink, @unchecked Sendable {
 
     // Audio: resampled to 48 kHz stereo and written in 1024-frame packets.
     private static let sampleRate = 48_000.0
-    private var resampler = BoxResampler(outputRate: VideoRecorder.sampleRate)
+    private var resampler = Resampler(outputRate: VideoRecorder.sampleRate)
     private var pending: [Float] = []
     private var audioFramesWritten: Int64 = 0
     private let audioFormat: CMAudioFormatDescription

@@ -183,7 +183,7 @@ ArcSound arc_machine_sound(const ArcMachine *m);
 
 void arc_machine_sound_taken(ArcMachine *m);
 
-// Resamples a guest sample to the host's rate: see `BoxResampler`. Answers
+// Resamples a guest sample to the host's rate: see `Resampler`. Answers
 // how many pairs of samples went into `out`, which has room for `room` of
 // them (output_rate / input_rate + 1 is always enough).
 size_t arc_resample(ArcResampler *r, float left, float right, double input_rate, float (*out)[2], size_t
